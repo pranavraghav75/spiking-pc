@@ -120,18 +120,15 @@ class NeuronGroup:
         self.V.add_(dV)
         self.a.add_(da)
 
-        # fancy indexing — scatter writes are very slow on GPU for small tensors.
         in_ref = self.ref > 0
-        self.V = torch.where(in_ref, self.V.new_full((), VR), self.V)
-        self.ref.sub_(in_ref.to(dtype=torch.int32))
-
+        self.V[in_ref] = VR
+        self.ref[in_ref] -= 1
         fired = (self.V > VT) & (~in_ref)
-        fired_f = fired.to(dtype=torch.float32)
         self.spk.copy_(fired)
-        self.V = torch.where(fired, self.V.new_full((), VR), self.V)
-        self.a.add_(fired_f * B_ADP)
-        self.ref = torch.where(fired, self.ref.new_full((), TREF), self.ref)
-        self.Y = torch.where(fired, self.Y.new_full((), 1.0), self.Y)
+        self.V[fired] = VR
+        self.a[fired] += B_ADP
+        self.ref[fired] = TREF
+        self.Y[fired] = 1.0
 
         dX = (self.Y / TAU_RISE - self.X / TAU_DEC) * dt
         dY = (-self.Y / TAU_DEC) * dt
@@ -284,23 +281,22 @@ class SNNPC:
 
             I_R = (bu_p - bu_n - td_p + td_n) * gain * scale
 
-            if (self.use_class_area and class_label is not None and (l + 1) == (self.L - 1)):
-                if self.clamp_mode == "set_I_R":
-                    I_R = self.label_clamp_current(class_label, class_clamp_gain) * scale
-                elif self.clamp_mode == "add_clamp_gain":
-                    I_R += self.label_clamp_current(class_label, class_clamp_gain) * scale
-                else:  # overwrite_fired: zero out PC current; spikes injected manually below
-                    I_R = torch.zeros_like(I_R)
+            if (self.use_class_area and (l + 1) == (self.L - 1)):
+                if class_label is not None:
+                    if self.clamp_mode == "set_I_R":
+                        I_R = self.label_clamp_current(class_label, class_clamp_gain) * scale
+                    elif self.clamp_mode == "add_clamp_gain":
+                        I_R = I_R + self.label_clamp_current(class_label, class_clamp_gain) * scale
+                    else:
+                        I_R = torch.zeros_like(I_R)
 
             areas[l + 1].R.step(I_R)
 
             if (self.use_class_area and class_label is not None
                     and (l + 1) == (self.L - 1) and self.clamp_mode == "overwrite_fired"):
                 top = areas[l + 1].R
-                # clear any spikes/traces produced by the zero-current step
                 top.spk.zero_()
                 top.Y.zero_()
-                # force the correct class neuron to spike every cls_force_spike_every steps
                 if (self.cls_force_spike_every > 0
                         and (self._step_idx % self.cls_force_spike_every == 0)):
                     lbl = _to_tensor(class_label, device=self.device, dtype=torch.long).reshape(-1)
@@ -330,22 +326,22 @@ class SNNPC:
         n = self.T
         tw = self.tw
 
-        R_acc  = {l: torch.zeros(B, self.area_sizes[l],  device=self.device) for l in range(self.L)}
-        EP_acc = {l: torch.zeros(B, self.area_sizes[l],  device=self.device) for l in range(self.L - 1)}
-        EN_acc = {l: torch.zeros(B, self.area_sizes[l],  device=self.device) for l in range(self.L - 1)}
+        R_buf = {l: [] for l in range(self.L)}
+        EP_buf = {l: [] for l in range(self.L - 1)}
+        EN_buf = {l: [] for l in range(self.L - 1)}
 
         for t in range(n):
             self.step(pixel_pA, class_label=class_label, class_clamp_gain=class_clamp_gain)
             if t >= n - tw:
                 for l in range(self.L):
-                    R_acc[l].add_(self.areas[l].R.X)
+                    R_buf[l].append(self.areas[l].R.X.detach().clone())
                 for l in range(self.L - 1):
-                    EP_acc[l].add_(self.areas[l].EP.X)
-                    EN_acc[l].add_(self.areas[l].EN.X)
+                    EP_buf[l].append(self.areas[l].EP.X.detach().clone())
+                    EN_buf[l].append(self.areas[l].EN.X.detach().clone())
 
-        X_R  = {l: R_acc[l]  / tw for l in range(self.L)}
-        X_EP = {l: EP_acc[l] / tw for l in range(self.L - 1)}
-        X_EN = {l: EN_acc[l] / tw for l in range(self.L - 1)}
+        X_R = {l: torch.stack(R_buf[l], dim=0).mean(dim=0) for l in range(self.L)}
+        X_EP = {l: torch.stack(EP_buf[l], dim=0).mean(dim=0) for l in range(self.L - 1)}
+        X_EN = {l: torch.stack(EN_buf[l], dim=0).mean(dim=0) for l in range(self.L - 1)}
         return X_R, X_EP, X_EN
 
     def run_sample_full(self, pixel_pA, class_label: int | None = None, class_clamp_gain: float | None = None):
@@ -369,13 +365,11 @@ class SNNPC:
     def weight_update(self, X_R: dict, X_EP: dict, X_EN: dict):
         B = next(iter(X_R.values())).shape[0]
         for l in range(self.L - 1):
+            r_above = _to_tensor(X_R[l + 1], device=self.device, dtype=torch.float32)
             ep = _to_tensor(X_EP[l], device=self.device, dtype=torch.float32)
             en = _to_tensor(X_EN[l], device=self.device, dtype=torch.float32)
-            r = _to_tensor(X_R[l + 1], device=self.device, dtype=torch.float32)
-            dW_p = ep.T @ r / B
-            dW_n = en.T @ r / B
             g_W = (self.areas[l].W > 0).to(dtype=self.areas[l].W.dtype)
-            dW = self.lr * (dW_p - dW_n) - self.reg * g_W
+            dW = self.lr * (ep.T @ r_above - en.T @ r_above) / B - self.reg * g_W
             self.areas[l].W.add_(dW)
             self.areas[l].W.clamp_(min=0.0)
 
