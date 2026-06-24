@@ -356,14 +356,25 @@ class SNNPC:
     def predict_classes(self, pixel_pA):
         if not self.use_class_area:
             raise ValueError("Classification area is disabled.")
-        X_R, _, _ = self.run_batch(pixel_pA, class_label=None)
-        return _to_numpy(torch.argmax(X_R[self.L - 1], dim=1)).astype(int)
+        pixel_pA = _to_tensor(pixel_pA, device=self.device, dtype=torch.float32)
+        B = pixel_pA.shape[0]
+        self.reset_all(B)
+        n, tw = self.T, self.tw
+        V_buf = []
+        for t in range(n):
+            self.step(pixel_pA, class_label=None)
+            if t >= n - tw:
+                V_buf.append(self.areas[self.L - 1].R.V.detach().clone())
+        V_class = torch.stack(V_buf, dim=0).mean(dim=0)
+        return _to_numpy(torch.argmax(V_class, dim=1)).astype(int)
 
     def predict_class(self, pixel_pA):
         return int(self.predict_classes(np.asarray(pixel_pA)[None, :])[0])
 
     def weight_update(self, X_R: dict, X_EP: dict, X_EN: dict):
+        """Applies eq 23 weight update. Returns {l: dW_ndarray} for diagnostics."""
         B = next(iter(X_R.values())).shape[0]
+        dW_out = {}
         for l in range(self.L - 1):
             r_above = _to_tensor(X_R[l + 1], device=self.device, dtype=torch.float32)
             ep = _to_tensor(X_EP[l], device=self.device, dtype=torch.float32)
@@ -372,6 +383,13 @@ class SNNPC:
             dW = self.lr * (ep.T @ r_above - en.T @ r_above) / B - self.reg * g_W
             self.areas[l].W.add_(dW)
             self.areas[l].W.clamp_(min=0.0)
+            # Column-wise L2 normalization on the class layer so no
+            # single class column dominates by magnitude alone.
+            if self.use_class_area and (l + 1) == (self.L - 1):
+                col_norms = self.areas[l].W.norm(dim=0, keepdim=True).clamp(min=1e-10)
+                self.areas[l].W.div_(col_norms)
+            dW_out[l] = dW.detach().cpu().numpy()
+        return dW_out
 
 
 # ─────────────────────────────────────────────────────────────
@@ -423,13 +441,31 @@ def train_snn_pc(model: SNNPC, X_train, y_train,
         "nrmse": {l: [] for l in range(model.L - 1)},
         "cls_acc": [],
         "epoch_time": [],
+        # Diagnostic traces (see paper eqs 21–23):
+        #   X_R_mean[l]  — mean of X_R[l+1] over tw window (eq 21 second term)
+        #   X_EP_mean[l] — mean of X_EP[l]  over tw window (eq 21 first term)
+        #   X_EN_mean[l] — mean of X_EN[l]  over tw window (eq 22 first term)
+        #   dW_frob[l]   — Frobenius norm of ΔW^(l,l+1) (eq 23)
+        #   dW_area3     — epoch-mean ΔW^(2,3) matrix (eq 23 at area 3 boundary)
+        "diag": {
+            "X_R_mean":  {l: [] for l in range(model.L - 1)},
+            "X_EP_mean": {l: [] for l in range(model.L - 1)},
+            "X_EN_mean": {l: [] for l in range(model.L - 1)},
+            "dW_frob":   {l: [] for l in range(model.L - 1)},
+            "dW_area3":  [],
+        },
     }
 
     for epoch in range(n_epochs):
         t0 = time.time()
         perm = rng.permutation(N)
-        ep_nrmse = {l: [] for l in range(model.L - 1)}
-        ep_cls_acc = []
+        ep_nrmse    = {l: [] for l in range(model.L - 1)}
+        ep_cls_acc  = []
+        ep_XR_mean  = {l: [] for l in range(model.L - 1)}
+        ep_EP_mean  = {l: [] for l in range(model.L - 1)}
+        ep_EN_mean  = {l: [] for l in range(model.L - 1)}
+        ep_dW_frob  = {l: [] for l in range(model.L - 1)}
+        ep_dW3_accum = None
 
         for b in range(n_batches):
             idx = perm[b * batch_size: (b + 1) * batch_size]
@@ -452,12 +488,31 @@ def train_snn_pc(model: SNNPC, X_train, y_train,
             for l in range(model.L - 1):
                 pred_l = X_R[l + 1] @ model.areas[l].W.T
                 ep_nrmse[l].extend(_to_numpy(compute_nrmse(X_R[l], pred_l)).tolist())
+                # Eq 21: second term (X_R[l+1]) and first term (X_EP[l], X_EN[l])
+                ep_XR_mean[l].append(float(X_R[l + 1].mean()))
+                ep_EP_mean[l].append(float(X_EP[l].mean()))
+                ep_EN_mean[l].append(float(X_EN[l].mean()))
 
-            model.weight_update(X_R, X_EP, X_EN)
+            dW_batch = model.weight_update(X_R, X_EP, X_EN)
+            for l in range(model.L - 1):
+                ep_dW_frob[l].append(float(np.linalg.norm(dW_batch[l])))
+            # Accumulate raw ΔW^(2,3) (eq 23 at area 3 boundary) for epoch-mean save
+            if 2 < model.L - 1:
+                if ep_dW3_accum is None:
+                    ep_dW3_accum = np.zeros_like(dW_batch[2])
+                ep_dW3_accum += dW_batch[2]
 
         elapsed = time.time() - t0
+
         for l in range(model.L - 1):
             history["nrmse"][l].append(float(np.mean(ep_nrmse[l])))
+            history["diag"]["X_R_mean"][l].append(float(np.mean(ep_XR_mean[l])))
+            history["diag"]["X_EP_mean"][l].append(float(np.mean(ep_EP_mean[l])))
+            history["diag"]["X_EN_mean"][l].append(float(np.mean(ep_EN_mean[l])))
+            history["diag"]["dW_frob"][l].append(float(np.mean(ep_dW_frob[l])))
+        if 2 < model.L - 1 and ep_dW3_accum is not None:
+            history["diag"]["dW_area3"].append(ep_dW3_accum / n_batches)
+
         history["cls_acc"].append(
             float(np.mean(ep_cls_acc))
             if (use_classification and model.use_class_area and len(ep_cls_acc) > 0)

@@ -424,6 +424,38 @@ def main():
              **{f'W{l}': model.areas[l].W.detach().cpu().numpy()
                 for l in range(model.L - 1)})
 
+    # Save diagnostic traces from training (eqs 21–23)
+    diag = history["diag"]
+    diag_save = {}
+    for l in range(model.L - 1):
+        diag_save[f'X_R_mean_l{l}']  = np.array(diag['X_R_mean'][l])   # eq 21 term 2
+        diag_save[f'X_EP_mean_l{l}'] = np.array(diag['X_EP_mean'][l])  # eq 21 term 1
+        diag_save[f'X_EN_mean_l{l}'] = np.array(diag['X_EN_mean'][l])  # eq 22 term 1
+        diag_save[f'dW_frob_l{l}']   = np.array(diag['dW_frob'][l])    # eq 23 norm
+    if diag['dW_area3']:
+        # shape (n_epochs, n_R_area2, n_R_area3) — epoch-mean ΔW^(2,3)
+        diag_save['dW_area3'] = np.array(diag['dW_area3'])
+    np.savez(os.path.join(args.outdir, 'diagnostics.npz'), **diag_save)
+    print(f"  Saved: {os.path.join(args.outdir, 'diagnostics.npz')}")
+
+    diag_csv = os.path.join(args.outdir, 'diagnostics.csv')
+    with open(diag_csv, 'w') as f:
+        headers = ['epoch']
+        for l in range(model.L - 1):
+            headers += [f'X_R_mean_l{l}', f'X_EP_mean_l{l}', f'X_EN_mean_l{l}', f'dW_frob_l{l}']
+        f.write(','.join(headers) + '\n')
+        for ep in range(len(diag['dW_frob'][0])):
+            row = [str(ep + 1)]
+            for l in range(model.L - 1):
+                row += [
+                    f"{diag['X_R_mean'][l][ep]:.6e}",
+                    f"{diag['X_EP_mean'][l][ep]:.6e}",
+                    f"{diag['X_EN_mean'][l][ep]:.6e}",
+                    f"{diag['dW_frob'][l][ep]:.6e}",
+                ]
+            f.write(','.join(row) + '\n')
+    print(f"  Saved: {diag_csv}")
+
     # ── Figures ──────────────────────────────────────────────
     run_figure6(model, X_tr, y_tr, X_te, y_te, history,
                 outdir=os.path.join(args.outdir, 'fig6'),
