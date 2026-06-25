@@ -360,13 +360,14 @@ class SNNPC:
         B = pixel_pA.shape[0]
         self.reset_all(B)
         n, tw = self.T, self.tw
-        V_buf = []
+        XR_below_buf = []
         for t in range(n):
             self.step(pixel_pA, class_label=None)
             if t >= n - tw:
-                V_buf.append(self.areas[self.L - 1].R.V.detach().clone())
-        V_class = torch.stack(V_buf, dim=0).mean(dim=0)
-        return _to_numpy(torch.argmax(V_class, dim=1)).astype(int)
+                XR_below_buf.append(self.areas[self.L - 2].R.X.detach().clone())
+        X_R_below = torch.stack(XR_below_buf, dim=0).mean(dim=0)
+        logits = X_R_below @ self.areas[self.L - 2].W
+        return _to_numpy(torch.argmax(logits, dim=1)).astype(int)
 
     def predict_class(self, pixel_pA):
         return int(self.predict_classes(np.asarray(pixel_pA)[None, :])[0])

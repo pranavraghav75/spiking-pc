@@ -837,7 +837,7 @@ Edit snn_pc.py
 Added 5 lines
 Done. After each weight update, W[3]'s 10 columns are each normalized to unit L2 norm. Lower layers are untouched. You can run it the same way as before — try whichever clamp mode you want to test first.
 
-these were the reuslts, it looks lik its not guessing randomly now:
+these were the new results, it looks like its not guessing randomly now and has something to go off of. though, its not perfect, and accuracy is low, this is a step in the right direction for sure though.
 
 Top-layer argmax accuracy: 0.1172
 Per-class accuracy:
