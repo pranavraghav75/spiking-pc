@@ -1,0 +1,493 @@
+=== Training PC-only + CLS ===
+  Epoch   1/50  |  Area1: 0.3005  |  Area2: 0.6916  |  Area3: 1.5311  |  Area4: 3.4459  |  ClsAcc: 0.370  |  328.7s
+  Epoch   2/50  |  Area1: 0.2988  |  Area2: 0.6867  |  Area3: 1.8138  |  Area4: 5.5177  |  ClsAcc: 0.407  |  316.8s
+  Epoch   3/50  |  Area1: 0.2986  |  Area2: 0.5972  |  Area3: 1.7695  |  Area4: 7.3941  |  ClsAcc: 0.514  |  310.5s
+  Epoch   4/50  |  Area1: 0.2979  |  Area2: 0.4519  |  Area3: 1.7227  |  Area4: 9.1569  |  ClsAcc: 0.476  |  317.4s
+  Epoch   5/50  |  Area1: 0.2971  |  Area2: 0.2585  |  Area3: 1.7063  |  Area4: 10.9593  |  ClsAcc: 0.579  |  322.7s
+  Epoch   6/50  |  Area1: 0.2954  |  Area2: 0.2212  |  Area3: 1.7005  |  Area4: 11.6757  |  ClsAcc: 0.629  |  321.1s
+  Epoch   7/50  |  Area1: 0.2926  |  Area2: 0.1880  |  Area3: 1.6243  |  Area4: 12.2837  |  ClsAcc: 0.616  |  322.9s
+  Epoch   8/50  |  Area1: 0.2891  |  Area2: 0.1776  |  Area3: 1.5076  |  Area4: 12.3695  |  ClsAcc: 0.640  |  321.1s
+  Epoch   9/50  |  Area1: 0.2854  |  Area2: 0.1922  |  Area3: 1.3576  |  Area4: 11.6570  |  ClsAcc: 0.657  |  315.4s
+  Epoch  10/50  |  Area1: 0.2842  |  Area2: 0.2153  |  Area3: 2.6097  |  Area4: 5.6244  |  ClsAcc: 0.796  |  322.5s
+  Epoch  11/50  |  Area1: 0.2792  |  Area2: 0.2105  |  Area3: 2.3503  |  Area4: 4.7500  |  ClsAcc: 0.881  |  316.6s
+  Epoch  12/50  |  Area1: 0.2746  |  Area2: 0.2024  |  Area3: 2.2536  |  Area4: 4.5695  |  ClsAcc: 0.870  |  313.1s
+  Epoch  13/50  |  Area1: 0.2703  |  Area2: 0.1964  |  Area3: 2.2089  |  Area4: 4.4472  |  ClsAcc: 0.826  |  387.7s
+  Epoch  14/50  |  Area1: 0.2654  |  Area2: 0.1944  |  Area3: 2.2050  |  Area4: 4.3034  |  ClsAcc: 0.809  |  315.3s
+  Epoch  15/50  |  Area1: 0.2608  |  Area2: 0.1935  |  Area3: 2.2182  |  Area4: 4.1705  |  ClsAcc: 0.910  |  315.4s
+  Epoch  16/50  |  Area1: 0.2564  |  Area2: 0.1931  |  Area3: 2.2260  |  Area4: 4.0536  |  ClsAcc: 0.920  |  314.0s
+  Epoch  17/50  |  Area1: 0.2523  |  Area2: 0.1924  |  Area3: 2.2131  |  Area4: 3.9533  |  ClsAcc: 0.894  |  315.3s
+  Epoch  18/50  |  Area1: 0.2484  |  Area2: 0.1904  |  Area3: 2.1718  |  Area4: 3.7910  |  ClsAcc: 0.900  |  311.8s
+  Epoch  19/50  |  Area1: 0.2448  |  Area2: 0.1878  |  Area3: 2.0657  |  Area4: 3.6324  |  ClsAcc: 0.941  |  312.9s
+  Epoch  20/50  |  Area1: 0.2416  |  Area2: 0.1849  |  Area3: 1.9606  |  Area4: 3.5590  |  ClsAcc: 0.970  |  310.2s
+  Epoch  21/50  |  Area1: 0.2386  |  Area2: 0.1811  |  Area3: 1.8143  |  Area4: 3.3598  |  ClsAcc: 0.980  |  314.6s
+  Epoch  22/50  |  Area1: 0.2358  |  Area2: 0.1763  |  Area3: 1.6464  |  Area4: 3.0574  |  ClsAcc: 0.993  |  312.0s
+  Epoch  23/50  |  Area1: 0.2333  |  Area2: 0.1703  |  Area3: 1.4193  |  Area4: 2.7075  |  ClsAcc: 0.996  |  313.8s
+  Epoch  24/50  |  Area1: 0.2310  |  Area2: 0.1660  |  Area3: 1.2236  |  Area4: 2.4548  |  ClsAcc: 0.997  |  312.3s
+  Epoch  25/50  |  Area1: 0.2288  |  Area2: 0.1624  |  Area3: 0.9891  |  Area4: 2.0949  |  ClsAcc: 0.999  |  314.2s
+  Epoch  26/50  |  Area1: 0.2269  |  Area2: 0.1581  |  Area3: 0.7693  |  Area4: 1.9994  |  ClsAcc: 0.999  |  313.1s
+  Epoch  27/50  |  Area1: 0.2251  |  Area2: 0.1547  |  Area3: 0.6035  |  Area4: 2.2289  |  ClsAcc: 0.998  |  313.7s
+  Epoch  28/50  |  Area1: 0.2234  |  Area2: 0.1512  |  Area3: 0.4934  |  Area4: 2.7262  |  ClsAcc: 0.996  |  310.0s
+  Epoch  29/50  |  Area1: 0.2218  |  Area2: 0.1476  |  Area3: 0.4230  |  Area4: 3.1990  |  ClsAcc: 0.995  |  312.4s
+  Epoch  30/50  |  Area1: 0.2204  |  Area2: 0.1417  |  Area3: 0.3778  |  Area4: 3.4813  |  ClsAcc: 0.998  |  311.2s
+  Epoch  31/50  |  Area1: 0.2190  |  Area2: 0.1387  |  Area3: 0.3642  |  Area4: 3.6185  |  ClsAcc: 0.998  |  309.8s
+  Epoch  32/50  |  Area1: 0.2177  |  Area2: 0.1356  |  Area3: 0.3644  |  Area4: 3.7039  |  ClsAcc: 0.995  |  312.7s
+  Epoch  33/50  |  Area1: 0.2165  |  Area2: 0.1322  |  Area3: 0.3739  |  Area4: 3.7671  |  ClsAcc: 0.994  |  314.2s
+  Epoch  34/50  |  Area1: 0.2153  |  Area2: 0.1295  |  Area3: 0.3787  |  Area4: 3.7763  |  ClsAcc: 0.991  |  318.5s
+  Epoch  35/50  |  Area1: 0.2142  |  Area2: 0.1277  |  Area3: 0.3933  |  Area4: 3.7590  |  ClsAcc: 0.992  |  315.4s
+  Epoch  36/50  |  Area1: 0.2131  |  Area2: 0.1267  |  Area3: 0.4126  |  Area4: 3.7858  |  ClsAcc: 0.993  |  315.5s
+  Epoch  37/50  |  Area1: 0.2122  |  Area2: 0.1249  |  Area3: 0.4416  |  Area4: 3.7466  |  ClsAcc: 0.993  |  319.4s
+  Epoch  38/50  |  Area1: 0.2112  |  Area2: 0.1240  |  Area3: 0.4878  |  Area4: 3.8108  |  ClsAcc: 0.994  |  319.0s
+  Epoch  39/50  |  Area1: 0.2103  |  Area2: 0.1233  |  Area3: 0.5211  |  Area4: 3.8482  |  ClsAcc: 0.998  |  319.3s
+  Epoch  40/50  |  Area1: 0.2094  |  Area2: 0.1231  |  Area3: 0.5628  |  Area4: 3.8400  |  ClsAcc: 0.996  |  316.8s
+  Epoch  41/50  |  Area1: 0.2085  |  Area2: 0.1233  |  Area3: 0.5952  |  Area4: 3.7977  |  ClsAcc: 0.995  |  316.4s
+  Epoch  42/50  |  Area1: 0.2077  |  Area2: 0.1238  |  Area3: 0.6118  |  Area4: 3.7985  |  ClsAcc: 0.991  |  316.8s
+  Epoch  43/50  |  Area1: 0.2070  |  Area2: 0.1245  |  Area3: 0.6215  |  Area4: 3.8224  |  ClsAcc: 0.989  |  318.3s
+  Epoch  44/50  |  Area1: 0.2063  |  Area2: 0.1254  |  Area3: 0.6401  |  Area4: 3.8508  |  ClsAcc: 0.994  |  316.0s
+  Epoch  45/50  |  Area1: 0.2056  |  Area2: 0.1267  |  Area3: 0.6601  |  Area4: 3.8759  |  ClsAcc: 0.996  |  316.1s
+  Epoch  46/50  |  Area1: 0.2049  |  Area2: 0.1276  |  Area3: 0.6516  |  Area4: 3.8510  |  ClsAcc: 0.994  |  315.8s
+  Epoch  47/50  |  Area1: 0.2043  |  Area2: 0.1294  |  Area3: 0.5222  |  Area4: 3.7759  |  ClsAcc: 0.993  |  317.6s
+  Epoch  48/50  |  Area1: 0.2037  |  Area2: 0.1316  |  Area3: 0.3314  |  Area4: 3.7673  |  ClsAcc: 0.993  |  320.2s
+  Epoch  49/50  |  Area1: 0.2031  |  Area2: 0.1339  |  Area3: 0.3458  |  Area4: 3.8143  |  ClsAcc: 0.997  |  315.9s
+  Epoch  50/50  |  Area1: 0.2026  |  Area2: 0.1356  |  Area3: 0.3629  |  Area4: 3.7995  |  ClsAcc: 0.997  |  314.4s
+  Saved: results_add_clamp_gain/diagnostics.npz
+  Saved: results_add_clamp_gain/diagnostics.csv
+
+── Figure 6: Representational Learning ──
+  Saved: results_add_clamp_gain/fig6/fig6B_nrmse.png
+    32/1280
+    64/1280
+    96/1280
+    128/1280
+    160/1280
+    192/1280
+    224/1280
+    256/1280
+    288/1280
+    320/1280
+    352/1280
+    384/1280
+    416/1280
+    448/1280
+    480/1280
+    512/1280
+    544/1280
+    576/1280
+    608/1280
+    640/1280
+    672/1280
+    704/1280
+    736/1280
+    768/1280
+    800/1280
+    832/1280
+    864/1280
+    896/1280
+    928/1280
+    960/1280
+    992/1280
+    1024/1280
+    1056/1280
+    1088/1280
+    1120/1280
+    1152/1280
+    1184/1280
+    1216/1280
+    1248/1280
+    1280/1280
+  Saved: results_add_clamp_gain/fig6/fig6A_recon.png
+  RSA rhos (area→rho): {1: 0.21431962715948727, 2: 0.2494451729421338, 3: 0.0789143400326994, 4: nan}
+
+── Classification Prediction Eval (unclamped) ──
+    Class pred eval: 32/1280
+    Class pred eval: 64/1280
+    Class pred eval: 96/1280
+    Class pred eval: 128/1280
+    Class pred eval: 160/1280
+    Class pred eval: 192/1280
+    Class pred eval: 224/1280
+    Class pred eval: 256/1280
+    Class pred eval: 288/1280
+    Class pred eval: 320/1280
+    Class pred eval: 352/1280
+    Class pred eval: 384/1280
+    Class pred eval: 416/1280
+    Class pred eval: 448/1280
+    Class pred eval: 480/1280
+    Class pred eval: 512/1280
+    Class pred eval: 544/1280
+    Class pred eval: 576/1280
+    Class pred eval: 608/1280
+    Class pred eval: 640/1280
+    Class pred eval: 672/1280
+    Class pred eval: 704/1280
+    Class pred eval: 736/1280
+    Class pred eval: 768/1280
+    Class pred eval: 800/1280
+    Class pred eval: 832/1280
+    Class pred eval: 864/1280
+    Class pred eval: 896/1280
+    Class pred eval: 928/1280
+    Class pred eval: 960/1280
+    Class pred eval: 992/1280
+    Class pred eval: 1024/1280
+    Class pred eval: 1056/1280
+    Class pred eval: 1088/1280
+    Class pred eval: 1120/1280
+    Class pred eval: 1152/1280
+    Class pred eval: 1184/1280
+    Class pred eval: 1216/1280
+    Class pred eval: 1248/1280
+    Class pred eval: 1280/1280
+  Top-layer argmax accuracy: 0.1062
+  Per-class accuracy:
+    Class 0: 0.0938
+    Class 1: 0.0156
+    Class 2: 0.1094
+    Class 3: 0.0703
+    Class 4: 0.0234
+    Class 5: 0.1797
+    Class 6: 0.1562
+    Class 7: 0.0781
+    Class 8: 0.3125
+    Class 9: 0.0234
+  Saved: results_add_clamp_gain/classification_eval.npz
+
+── Figure 7: Robustness ──
+  Saved: results_add_clamp_gain/fig7/fig7A_Clean.png
+  Saved: results_add_clamp_gain/fig7/fig7A_Noise.png
+  Saved: results_add_clamp_gain/fig7/fig7A_Occlude.png
+  Representational similarity (ρ): Clean=0.211, Noise=-0.111, Occlude=0.098
+  Decoding accuracy: Clean=0.847, Noise=0.597, Occlude=0.593
+
+=== Done. Results in: results_add_clamp_gain/ ===
+
+
+
+=== Training PC-only + CLS ===
+  Epoch   1/50  |  Area1: 0.3036  |  Area2: 0.5439  |  Area3: 1.5341  |  Area4: 9.4486  |  ClsAcc: 1.000  |  340.8s
+  Epoch   2/50  |  Area1: 0.3027  |  Area2: 0.5825  |  Area3: 1.4381  |  Area4: 10.7965  |  ClsAcc: 1.000  |  334.6s
+  Epoch   3/50  |  Area1: 0.3019  |  Area2: 0.5390  |  Area3: 1.2090  |  Area4: 10.9867  |  ClsAcc: 1.000  |  333.0s
+  Epoch   4/50  |  Area1: 0.3007  |  Area2: 0.3809  |  Area3: 1.0274  |  Area4: 10.9933  |  ClsAcc: 1.000  |  332.8s
+  Epoch   5/50  |  Area1: 0.2989  |  Area2: 0.2802  |  Area3: 0.8740  |  Area4: 10.6575  |  ClsAcc: 1.000  |  332.3s
+  Epoch   6/50  |  Area1: 0.2956  |  Area2: 0.2954  |  Area3: 0.7817  |  Area4: 9.8797  |  ClsAcc: 1.000  |  332.8s
+  Epoch   7/50  |  Area1: 0.2940  |  Area2: 0.2597  |  Area3: 1.4206  |  Area4: 9.1334  |  ClsAcc: 1.000  |  334.0s
+  Epoch   8/50  |  Area1: 0.2915  |  Area2: 0.1649  |  Area3: 4.9007  |  Area4: 9.5878  |  ClsAcc: 1.000  |  333.3s
+  Epoch   9/50  |  Area1: 0.2854  |  Area2: 0.1652  |  Area3: 5.3838  |  Area4: 9.6679  |  ClsAcc: 1.000  |  343.2s
+  Epoch  10/50  |  Area1: 0.2801  |  Area2: 0.1586  |  Area3: 5.0907  |  Area4: 9.9371  |  ClsAcc: 1.000  |  339.5s
+  Epoch  11/50  |  Area1: 0.2750  |  Area2: 0.1536  |  Area3: 4.8299  |  Area4: 10.3721  |  ClsAcc: 1.000  |  339.9s
+  Epoch  12/50  |  Area1: 0.2703  |  Area2: 0.1503  |  Area3: 4.6669  |  Area4: 10.7386  |  ClsAcc: 1.000  |  394.0s
+  Epoch  13/50  |  Area1: 0.2660  |  Area2: 0.1478  |  Area3: 4.4455  |  Area4: 10.8963  |  ClsAcc: 1.000  |  335.6s
+  Epoch  14/50  |  Area1: 0.2616  |  Area2: 0.1442  |  Area3: 4.2639  |  Area4: 10.7443  |  ClsAcc: 1.000  |  329.8s
+  Epoch  15/50  |  Area1: 0.2575  |  Area2: 0.1400  |  Area3: 4.0963  |  Area4: 10.5757  |  ClsAcc: 1.000  |  328.3s
+  Epoch  16/50  |  Area1: 0.2534  |  Area2: 0.1350  |  Area3: 3.8547  |  Area4: 10.2929  |  ClsAcc: 1.000  |  334.4s
+  Epoch  17/50  |  Area1: 0.2496  |  Area2: 0.1309  |  Area3: 3.4965  |  Area4: 10.0914  |  ClsAcc: 1.000  |  326.0s
+  Epoch  18/50  |  Area1: 0.2460  |  Area2: 0.1282  |  Area3: 3.0921  |  Area4: 9.8119  |  ClsAcc: 1.000  |  324.9s
+  Epoch  19/50  |  Area1: 0.2425  |  Area2: 0.1258  |  Area3: 2.6503  |  Area4: 9.5026  |  ClsAcc: 1.000  |  327.4s
+  Epoch  20/50  |  Area1: 0.2394  |  Area2: 0.1240  |  Area3: 2.0953  |  Area4: 9.1075  |  ClsAcc: 1.000  |  327.4s
+  Epoch  21/50  |  Area1: 0.2368  |  Area2: 0.1224  |  Area3: 1.5113  |  Area4: 8.5572  |  ClsAcc: 1.000  |  318.2s
+  Epoch  22/50  |  Area1: 0.2343  |  Area2: 0.1200  |  Area3: 1.0386  |  Area4: 8.2431  |  ClsAcc: 1.000  |  324.1s
+  Epoch  23/50  |  Area1: 0.2321  |  Area2: 0.1176  |  Area3: 0.6562  |  Area4: 8.0236  |  ClsAcc: 1.000  |  325.0s
+  Epoch  24/50  |  Area1: 0.2301  |  Area2: 0.1168  |  Area3: 0.4890  |  Area4: 7.7167  |  ClsAcc: 1.000  |  323.8s
+  Epoch  25/50  |  Area1: 0.2283  |  Area2: 0.1173  |  Area3: 0.3731  |  Area4: 7.3662  |  ClsAcc: 1.000  |  325.3s
+  Epoch  26/50  |  Area1: 0.2267  |  Area2: 0.1192  |  Area3: 0.2572  |  Area4: 6.7817  |  ClsAcc: 1.000  |  320.4s
+  Epoch  27/50  |  Area1: 0.2251  |  Area2: 0.1226  |  Area3: 0.2106  |  Area4: 6.4939  |  ClsAcc: 1.000  |  325.7s
+  Epoch  28/50  |  Area1: 0.2237  |  Area2: 0.1249  |  Area3: 0.1933  |  Area4: 6.2369  |  ClsAcc: 1.000  |  325.1s
+  Epoch  29/50  |  Area1: 0.2224  |  Area2: 0.1256  |  Area3: 0.1868  |  Area4: 6.1938  |  ClsAcc: 1.000  |  325.5s
+  Epoch  30/50  |  Area1: 0.2213  |  Area2: 0.1263  |  Area3: 0.1793  |  Area4: 6.2581  |  ClsAcc: 1.000  |  326.0s
+  Epoch  31/50  |  Area1: 0.2202  |  Area2: 0.1271  |  Area3: 0.1734  |  Area4: 6.3967  |  ClsAcc: 1.000  |  326.9s
+  Epoch  32/50  |  Area1: 0.2191  |  Area2: 0.1279  |  Area3: 0.1722  |  Area4: 6.3959  |  ClsAcc: 1.000  |  327.1s
+  Epoch  33/50  |  Area1: 0.2181  |  Area2: 0.1288  |  Area3: 0.2016  |  Area4: 6.1195  |  ClsAcc: 1.000  |  325.7s
+  Epoch  34/50  |  Area1: 0.2171  |  Area2: 0.1292  |  Area3: 0.2192  |  Area4: 6.0463  |  ClsAcc: 1.000  |  324.9s
+  Epoch  35/50  |  Area1: 0.2161  |  Area2: 0.1298  |  Area3: 0.2285  |  Area4: 6.0607  |  ClsAcc: 1.000  |  321.6s
+  Epoch  36/50  |  Area1: 0.2151  |  Area2: 0.1303  |  Area3: 0.2341  |  Area4: 6.0822  |  ClsAcc: 1.000  |  321.0s
+  Epoch  37/50  |  Area1: 0.2142  |  Area2: 0.1307  |  Area3: 0.2337  |  Area4: 6.1251  |  ClsAcc: 1.000  |  318.6s
+  Epoch  38/50  |  Area1: 0.2133  |  Area2: 0.1317  |  Area3: 0.2389  |  Area4: 6.1630  |  ClsAcc: 1.000  |  316.1s
+  Epoch  39/50  |  Area1: 0.2124  |  Area2: 0.1329  |  Area3: 0.2433  |  Area4: 6.1986  |  ClsAcc: 1.000  |  314.9s
+  Epoch  40/50  |  Area1: 0.2116  |  Area2: 0.1350  |  Area3: 0.2489  |  Area4: 6.2558  |  ClsAcc: 1.000  |  317.1s
+  Epoch  41/50  |  Area1: 0.2108  |  Area2: 0.1374  |  Area3: 0.2492  |  Area4: 6.2996  |  ClsAcc: 1.000  |  318.5s
+  Epoch  42/50  |  Area1: 0.2100  |  Area2: 0.1390  |  Area3: 0.2538  |  Area4: 6.2885  |  ClsAcc: 1.000  |  316.4s
+  Epoch  43/50  |  Area1: 0.2093  |  Area2: 0.1402  |  Area3: 0.2687  |  Area4: 6.2134  |  ClsAcc: 1.000  |  315.3s
+  Epoch  44/50  |  Area1: 0.2086  |  Area2: 0.1407  |  Area3: 0.2968  |  Area4: 6.0938  |  ClsAcc: 1.000  |  318.1s
+  Epoch  45/50  |  Area1: 0.2079  |  Area2: 0.1411  |  Area3: 0.3320  |  Area4: 6.1139  |  ClsAcc: 1.000  |  320.3s
+  Epoch  46/50  |  Area1: 0.2072  |  Area2: 0.1411  |  Area3: 0.3513  |  Area4: 6.1617  |  ClsAcc: 1.000  |  320.3s
+  Epoch  47/50  |  Area1: 0.2066  |  Area2: 0.1413  |  Area3: 0.3656  |  Area4: 6.1645  |  ClsAcc: 1.000  |  319.8s
+  Epoch  48/50  |  Area1: 0.2059  |  Area2: 0.1412  |  Area3: 0.3769  |  Area4: 6.1192  |  ClsAcc: 1.000  |  319.2s
+  Epoch  49/50  |  Area1: 0.2053  |  Area2: 0.1415  |  Area3: 0.3722  |  Area4: 6.0780  |  ClsAcc: 1.000  |  315.2s
+  Epoch  50/50  |  Area1: 0.2047  |  Area2: 0.1418  |  Area3: 0.3672  |  Area4: 6.0421  |  ClsAcc: 1.000  |  313.8s
+  Saved: results_overwrite_fired/diagnostics.npz
+  Saved: results_overwrite_fired/diagnostics.csv
+
+── Figure 6: Representational Learning ──
+  Saved: results_overwrite_fired/fig6/fig6B_nrmse.png
+    32/1280
+    64/1280
+    96/1280
+    128/1280
+    160/1280
+    192/1280
+    224/1280
+    256/1280
+    288/1280
+    320/1280
+    352/1280
+    384/1280
+    416/1280
+    448/1280
+    480/1280
+    512/1280
+    544/1280
+    576/1280
+    608/1280
+    640/1280
+    672/1280
+    704/1280
+    736/1280
+    768/1280
+    800/1280
+    832/1280
+    864/1280
+    896/1280
+    928/1280
+    960/1280
+    992/1280
+    1024/1280
+    1056/1280
+    1088/1280
+    1120/1280
+    1152/1280
+    1184/1280
+    1216/1280
+    1248/1280
+    1280/1280
+  Saved: results_overwrite_fired/fig6/fig6A_recon.png
+  RSA rhos (area→rho): {1: 0.04860178943609293, 2: 0.4010908798401243, 3: 0.0038009645203137734, 4: nan}
+
+── Classification Prediction Eval (unclamped) ──
+    Class pred eval: 32/1280
+    Class pred eval: 64/1280
+    Class pred eval: 96/1280
+    Class pred eval: 128/1280
+    Class pred eval: 160/1280
+    Class pred eval: 192/1280
+    Class pred eval: 224/1280
+    Class pred eval: 256/1280
+    Class pred eval: 288/1280
+    Class pred eval: 320/1280
+    Class pred eval: 352/1280
+    Class pred eval: 384/1280
+    Class pred eval: 416/1280
+    Class pred eval: 448/1280
+    Class pred eval: 480/1280
+    Class pred eval: 512/1280
+    Class pred eval: 544/1280
+    Class pred eval: 576/1280
+    Class pred eval: 608/1280
+    Class pred eval: 640/1280
+    Class pred eval: 672/1280
+    Class pred eval: 704/1280
+    Class pred eval: 736/1280
+    Class pred eval: 768/1280
+    Class pred eval: 800/1280
+    Class pred eval: 832/1280
+    Class pred eval: 864/1280
+    Class pred eval: 896/1280
+    Class pred eval: 928/1280
+    Class pred eval: 960/1280
+    Class pred eval: 992/1280
+    Class pred eval: 1024/1280
+    Class pred eval: 1056/1280
+    Class pred eval: 1088/1280
+    Class pred eval: 1120/1280
+    Class pred eval: 1152/1280
+    Class pred eval: 1184/1280
+    Class pred eval: 1216/1280
+    Class pred eval: 1248/1280
+    Class pred eval: 1280/1280
+  Top-layer argmax accuracy: 0.0984
+  Per-class accuracy:
+    Class 0: 0.0156
+    Class 1: 0.0391
+    Class 2: 0.0703
+    Class 3: 0.0625
+    Class 4: 0.0781
+    Class 5: 0.2109
+    Class 6: 0.1250
+    Class 7: 0.0078
+    Class 8: 0.3516
+    Class 9: 0.0234
+  Saved: results_overwrite_fired/classification_eval.npz
+
+── Figure 7: Robustness ──
+  Saved: results_overwrite_fired/fig7/fig7A_Clean.png
+  Saved: results_overwrite_fired/fig7/fig7A_Noise.png
+  Saved: results_overwrite_fired/fig7/fig7A_Occlude.png
+  Representational similarity (ρ): Clean=0.097, Noise=0.042, Occlude=0.024
+  Decoding accuracy: Clean=0.835, Noise=0.562, Occlude=0.603
+
+=== Done. Results in: results_overwrite_fired/ ===
+
+
+
+
+=== Training PC-only + CLS ===
+  Epoch   1/50  |  Area1: 0.3009  |  Area2: 0.6243  |  Area3: 1.6688  |  Area4: 12.3669  |  ClsAcc: 1.000  |  338.7s
+  Epoch   2/50  |  Area1: 0.2995  |  Area2: 0.6166  |  Area3: 1.8523  |  Area4: 14.2382  |  ClsAcc: 1.000  |  333.3s
+  Epoch   3/50  |  Area1: 0.2995  |  Area2: 0.5407  |  Area3: 1.8547  |  Area4: 14.4968  |  ClsAcc: 1.000  |  330.2s
+  Epoch   4/50  |  Area1: 0.2989  |  Area2: 0.4772  |  Area3: 1.8894  |  Area4: 14.5230  |  ClsAcc: 1.000  |  332.4s
+  Epoch   5/50  |  Area1: 0.2984  |  Area2: 0.2883  |  Area3: 1.8750  |  Area4: 14.5406  |  ClsAcc: 1.000  |  337.4s
+  Epoch   6/50  |  Area1: 0.2969  |  Area2: 0.2321  |  Area3: 1.7351  |  Area4: 13.9546  |  ClsAcc: 1.000  |  342.3s
+  Epoch   7/50  |  Area1: 0.2973  |  Area2: 0.2337  |  Area3: 2.6249  |  Area4: 12.0088  |  ClsAcc: 1.000  |  329.5s
+  Epoch   8/50  |  Area1: 0.2951  |  Area2: 0.1674  |  Area3: 8.2374  |  Area4: 10.3560  |  ClsAcc: 1.000  |  343.9s
+  Epoch   9/50  |  Area1: 0.2889  |  Area2: 0.1834  |  Area3: 8.4075  |  Area4: 10.0941  |  ClsAcc: 1.000  |  354.5s
+  Epoch  10/50  |  Area1: 0.2836  |  Area2: 0.1798  |  Area3: 7.9531  |  Area4: 9.8456  |  ClsAcc: 1.000  |  344.6s
+  Epoch  11/50  |  Area1: 0.2787  |  Area2: 0.1705  |  Area3: 7.7707  |  Area4: 9.7682  |  ClsAcc: 1.000  |  338.8s
+  Epoch  12/50  |  Area1: 0.2736  |  Area2: 0.1657  |  Area3: 7.6739  |  Area4: 10.2088  |  ClsAcc: 1.000  |  410.3s
+  Epoch  13/50  |  Area1: 0.2685  |  Area2: 0.1662  |  Area3: 7.6202  |  Area4: 10.4961  |  ClsAcc: 1.000  |  329.8s
+  Epoch  14/50  |  Area1: 0.2631  |  Area2: 0.1677  |  Area3: 7.4342  |  Area4: 10.5543  |  ClsAcc: 1.000  |  328.4s
+  Epoch  15/50  |  Area1: 0.2582  |  Area2: 0.1684  |  Area3: 7.2071  |  Area4: 10.6443  |  ClsAcc: 1.000  |  332.2s
+  Epoch  16/50  |  Area1: 0.2535  |  Area2: 0.1688  |  Area3: 6.9288  |  Area4: 10.5608  |  ClsAcc: 1.000  |  332.3s
+  Epoch  17/50  |  Area1: 0.2493  |  Area2: 0.1674  |  Area3: 6.5993  |  Area4: 10.6323  |  ClsAcc: 1.000  |  332.1s
+  Epoch  18/50  |  Area1: 0.2454  |  Area2: 0.1659  |  Area3: 6.3009  |  Area4: 10.7530  |  ClsAcc: 1.000  |  335.7s
+  Epoch  19/50  |  Area1: 0.2419  |  Area2: 0.1631  |  Area3: 5.9953  |  Area4: 10.6644  |  ClsAcc: 1.000  |  331.8s
+  Epoch  20/50  |  Area1: 0.2389  |  Area2: 0.1583  |  Area3: 5.5305  |  Area4: 10.5597  |  ClsAcc: 1.000  |  328.8s
+  Epoch  21/50  |  Area1: 0.2362  |  Area2: 0.1540  |  Area3: 5.0114  |  Area4: 10.3233  |  ClsAcc: 1.000  |  330.5s
+  Epoch  22/50  |  Area1: 0.2337  |  Area2: 0.1494  |  Area3: 4.7437  |  Area4: 10.0202  |  ClsAcc: 1.000  |  325.1s
+  Epoch  23/50  |  Area1: 0.2315  |  Area2: 0.1452  |  Area3: 4.6450  |  Area4: 9.5151  |  ClsAcc: 1.000  |  330.4s
+  Epoch  24/50  |  Area1: 0.2294  |  Area2: 0.1419  |  Area3: 4.3040  |  Area4: 9.2525  |  ClsAcc: 1.000  |  328.5s
+  Epoch  25/50  |  Area1: 0.2276  |  Area2: 0.1386  |  Area3: 4.0207  |  Area4: 9.0429  |  ClsAcc: 1.000  |  324.8s
+  Epoch  26/50  |  Area1: 0.2260  |  Area2: 0.1346  |  Area3: 3.7765  |  Area4: 8.8499  |  ClsAcc: 1.000  |  328.5s
+  Epoch  27/50  |  Area1: 0.2244  |  Area2: 0.1319  |  Area3: 3.6386  |  Area4: 8.8811  |  ClsAcc: 1.000  |  328.0s
+  Epoch  28/50  |  Area1: 0.2230  |  Area2: 0.1305  |  Area3: 3.5425  |  Area4: 8.7630  |  ClsAcc: 1.000  |  328.2s
+  Epoch  29/50  |  Area1: 0.2216  |  Area2: 0.1296  |  Area3: 3.5095  |  Area4: 8.6132  |  ClsAcc: 1.000  |  327.4s
+  Epoch  30/50  |  Area1: 0.2203  |  Area2: 0.1286  |  Area3: 3.3722  |  Area4: 8.4732  |  ClsAcc: 1.000  |  328.8s
+  Epoch  31/50  |  Area1: 0.2190  |  Area2: 0.1277  |  Area3: 3.2357  |  Area4: 8.5406  |  ClsAcc: 1.000  |  329.2s
+  Epoch  32/50  |  Area1: 0.2179  |  Area2: 0.1266  |  Area3: 3.0546  |  Area4: 8.4748  |  ClsAcc: 1.000  |  329.0s
+  Epoch  33/50  |  Area1: 0.2168  |  Area2: 0.1253  |  Area3: 2.8055  |  Area4: 8.4048  |  ClsAcc: 1.000  |  322.5s
+  Epoch  34/50  |  Area1: 0.2157  |  Area2: 0.1250  |  Area3: 2.5384  |  Area4: 8.4483  |  ClsAcc: 1.000  |  326.6s
+  Epoch  35/50  |  Area1: 0.2148  |  Area2: 0.1244  |  Area3: 2.2739  |  Area4: 8.3680  |  ClsAcc: 1.000  |  321.9s
+  Epoch  36/50  |  Area1: 0.2139  |  Area2: 0.1242  |  Area3: 2.0404  |  Area4: 8.2418  |  ClsAcc: 1.000  |  320.8s
+  Epoch  37/50  |  Area1: 0.2130  |  Area2: 0.1238  |  Area3: 1.7645  |  Area4: 8.1761  |  ClsAcc: 1.000  |  328.7s
+  Epoch  38/50  |  Area1: 0.2121  |  Area2: 0.1238  |  Area3: 1.6183  |  Area4: 8.0597  |  ClsAcc: 1.000  |  324.3s
+  Epoch  39/50  |  Area1: 0.2112  |  Area2: 0.1244  |  Area3: 1.5308  |  Area4: 7.9363  |  ClsAcc: 1.000  |  322.2s
+  Epoch  40/50  |  Area1: 0.2105  |  Area2: 0.1244  |  Area3: 1.4059  |  Area4: 7.7581  |  ClsAcc: 1.000  |  322.6s
+  Epoch  41/50  |  Area1: 0.2097  |  Area2: 0.1249  |  Area3: 1.2601  |  Area4: 7.6946  |  ClsAcc: 1.000  |  318.1s
+  Epoch  42/50  |  Area1: 0.2090  |  Area2: 0.1248  |  Area3: 1.2207  |  Area4: 7.6171  |  ClsAcc: 1.000  |  319.0s
+  Epoch  43/50  |  Area1: 0.2083  |  Area2: 0.1261  |  Area3: 1.0416  |  Area4: 7.3688  |  ClsAcc: 1.000  |  319.0s
+  Epoch  44/50  |  Area1: 0.2077  |  Area2: 0.1266  |  Area3: 0.9819  |  Area4: 7.2687  |  ClsAcc: 1.000  |  319.9s
+  Epoch  45/50  |  Area1: 0.2070  |  Area2: 0.1271  |  Area3: 0.8751  |  Area4: 7.0938  |  ClsAcc: 1.000  |  314.5s
+  Epoch  46/50  |  Area1: 0.2064  |  Area2: 0.1270  |  Area3: 0.8455  |  Area4: 6.9659  |  ClsAcc: 1.000  |  315.3s
+  Epoch  47/50  |  Area1: 0.2058  |  Area2: 0.1265  |  Area3: 0.7580  |  Area4: 6.7512  |  ClsAcc: 1.000  |  320.9s
+  Epoch  48/50  |  Area1: 0.2052  |  Area2: 0.1254  |  Area3: 0.6900  |  Area4: 6.6039  |  ClsAcc: 1.000  |  322.9s
+  Epoch  49/50  |  Area1: 0.2047  |  Area2: 0.1243  |  Area3: 0.6176  |  Area4: 6.4202  |  ClsAcc: 1.000  |  317.9s
+  Epoch  50/50  |  Area1: 0.2042  |  Area2: 0.1230  |  Area3: 0.5685  |  Area4: 6.2328  |  ClsAcc: 1.000  |  316.8s
+  Saved: results_set_IR/diagnostics.npz
+  Saved: results_set_IR/diagnostics.csv
+
+── Figure 6: Representational Learning ──
+  Saved: results_set_IR/fig6/fig6B_nrmse.png
+    32/1280
+    64/1280
+    96/1280
+    128/1280
+    160/1280
+    192/1280
+    224/1280
+    256/1280
+    288/1280
+    320/1280
+    352/1280
+    384/1280
+    416/1280
+    448/1280
+    480/1280
+    512/1280
+    544/1280
+    576/1280
+    608/1280
+    640/1280
+    672/1280
+    704/1280
+    736/1280
+    768/1280
+    800/1280
+    832/1280
+    864/1280
+    896/1280
+    928/1280
+    960/1280
+    992/1280
+    1024/1280
+    1056/1280
+    1088/1280
+    1120/1280
+    1152/1280
+    1184/1280
+    1216/1280
+    1248/1280
+    1280/1280
+  Saved: results_set_IR/fig6/fig6A_recon.png
+  RSA rhos (area→rho): {1: 0.14656725172215912, 2: -0.013686043543902845, 3: 0.0724044645419532, 4: 0.010002756761523944}
+
+── Classification Prediction Eval (unclamped) ──
+    Class pred eval: 32/1280
+    Class pred eval: 64/1280
+    Class pred eval: 96/1280
+    Class pred eval: 128/1280
+    Class pred eval: 160/1280
+    Class pred eval: 192/1280
+    Class pred eval: 224/1280
+    Class pred eval: 256/1280
+    Class pred eval: 288/1280
+    Class pred eval: 320/1280
+    Class pred eval: 352/1280
+    Class pred eval: 384/1280
+    Class pred eval: 416/1280
+    Class pred eval: 448/1280
+    Class pred eval: 480/1280
+    Class pred eval: 512/1280
+    Class pred eval: 544/1280
+    Class pred eval: 576/1280
+    Class pred eval: 608/1280
+    Class pred eval: 640/1280
+    Class pred eval: 672/1280
+    Class pred eval: 704/1280
+    Class pred eval: 736/1280
+    Class pred eval: 768/1280
+    Class pred eval: 800/1280
+    Class pred eval: 832/1280
+    Class pred eval: 864/1280
+    Class pred eval: 896/1280
+    Class pred eval: 928/1280
+    Class pred eval: 960/1280
+    Class pred eval: 992/1280
+    Class pred eval: 1024/1280
+    Class pred eval: 1056/1280
+    Class pred eval: 1088/1280
+    Class pred eval: 1120/1280
+    Class pred eval: 1152/1280
+    Class pred eval: 1184/1280
+    Class pred eval: 1216/1280
+    Class pred eval: 1248/1280
+    Class pred eval: 1280/1280
+  Top-layer argmax accuracy: 0.0945
+  Per-class accuracy:
+    Class 0: 0.0000
+    Class 1: 0.0234
+    Class 2: 0.0234
+    Class 3: 0.0781
+    Class 4: 0.0547
+    Class 5: 0.4922
+    Class 6: 0.0000
+    Class 7: 0.1953
+    Class 8: 0.0234
+    Class 9: 0.0547
+  Saved: results_set_IR/classification_eval.npz
+
+── Figure 7: Robustness ──
+  Saved: results_set_IR/fig7/fig7A_Clean.png
+  Saved: results_set_IR/fig7/fig7A_Noise.png
+  Saved: results_set_IR/fig7/fig7A_Occlude.png
+  Representational similarity (ρ): Clean=0.186, Noise=0.015, Occlude=0.087
+  Decoding accuracy: Clean=0.853, Noise=0.693, Occlude=0.615
+
+=== Done. Results in: results_set_IR/ ===
