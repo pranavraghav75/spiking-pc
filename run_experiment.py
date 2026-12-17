@@ -20,7 +20,7 @@ import matplotlib.pyplot as plt
 
 warnings.filterwarnings('ignore')
 
-from snn_pc import (SNNPC, train_snn_pc, preprocess_image,
+from snn_pc import (SNNPC, train_snn_pc, preprocess_image, preprocess_batch,
                     compute_rdm, second_order_rsa,
                     get_representations, linear_decode,
                     add_noise, add_occlusion, compute_nrmse)
@@ -33,7 +33,7 @@ from load_data import load_mnist
 
 def reconstruct_from_area1(model, X_R_dict):
     """pred_0 = W[0] @ X_R[1]"""
-    return model.areas[0].W @ X_R_dict[1]
+    return model.areas[0].W.detach().cpu().numpy() @ X_R_dict[1]
 
 
 def plot_reconstructions(model, X_samples, y_samples, R_list,
@@ -112,6 +112,30 @@ def eval_rsa_and_decode(model, X_eval, y_eval, X_train_rep, y_train_rep,
                           random_state=decode_random_state)
 
     return rho, acc, R_list, rdm_inp, rdm_r
+
+
+def eval_class_predictions(model, X_eval, y_eval, verbose=True, chunk_size=32):
+    """Evaluate direct top-layer class predictions using model.predict_classes (batched)."""
+    if not model.use_class_area:
+        return float('nan'), np.array([], dtype=int), np.array([], dtype=int), np.array([], dtype=float)
+
+    N = len(X_eval)
+    preds = np.zeros(N, dtype=int)
+    for start in range(0, N, chunk_size):
+        end = min(start + chunk_size, N)
+        pA_B = preprocess_batch(X_eval[start:end])
+        preds[start:end] = model.predict_classes(pA_B)
+        if verbose:
+            print(f"    Class pred eval: {end}/{N}")
+
+    acc = float(np.mean(preds == y_eval.astype(int))) if N > 0 else float('nan')
+    classes = np.array(sorted(np.unique(y_eval.astype(int))), dtype=int)
+    per_class_acc = np.zeros(len(classes), dtype=float)
+    for i, cls in enumerate(classes):
+        mask = (y_eval.astype(int) == cls)
+        per_class_acc[i] = float(np.mean(preds[mask] == cls)) if np.any(mask) else float('nan')
+
+    return acc, preds, classes, per_class_acc
 
 
 # ─────────────────────────────────────────────────────────────
@@ -326,6 +350,13 @@ def main():
     parser.add_argument('--no-fig8', dest='no_fig8', action='store_true')
     parser.add_argument('--no-ffg',  dest='no_ffg', action='store_true',
                         help='Disable feedforward gist (PC-only main run).')
+    parser.add_argument('--with-classification', action='store_true',
+                        help='Append a 10-neuron class area and clamp labels during training.')
+    parser.add_argument('--class-clamp-gain', type=float, default=800.0,
+                        help='Clamp current amplitude (pA domain) for class area labels.')
+    parser.add_argument('--clamp-mode', choices=['set_I_R', 'add_clamp_gain', 'overwrite_fired'],
+                        default='set_I_R')
+    parser.add_argument('--cls-force-spike-every', type=int, default=1)
     parser.add_argument(
         '--seed', type=int, default=42,
         help='Master seed for data subsampling, weight init, shuffle, probes, sklearn decode.'
@@ -364,23 +395,90 @@ def main():
     # ── Train main model ─────────────────────────────────────
     use_ffg_main = not args.no_ffg
     mode_name = 'PC+FFG' if use_ffg_main else 'PC-only'
+    if args.with_classification:
+        mode_name = mode_name + ' + CLS'
     print(f"\n=== Training {mode_name} ===")
     # lr=1e-5, reg=1e-7: learning signal dominates regularization from epoch 1.
     # Paper's lr=1e-7/reg=1e-5 was calibrated for large late-training traces;
     # at initialization the reg term is 35x stronger and erases weights.
-    model = SNNPC(use_ffg=use_ffg_main, lr=1e-5, reg=1e-7,
-                  rng=rng)
-    history = train_snn_pc(model, X_tr, y_tr,
-                           n_epochs=N_EP, batch_size=BS,
-                           verbose=True, log_interval=1, rng=rng)
+    model = SNNPC(
+        use_ffg=use_ffg_main,
+        lr=1e-5,
+        reg=1e-7,
+        use_class_area=args.with_classification,
+        cls_clamp_gain=args.class_clamp_gain,
+        clamp_mode=args.clamp_mode,
+        cls_force_spike_every=args.cls_force_spike_every,
+        rng=rng
+    )
+    history = train_snn_pc(
+        model, X_tr, y_tr,
+        n_epochs=N_EP, batch_size=BS,
+        verbose=True, log_interval=1,
+        use_classification=args.with_classification,
+        class_clamp_gain=args.class_clamp_gain,
+        rng=rng
+    )
 
     np.savez(os.path.join(args.outdir, 'weights.npz'),
-             **{f'W{l}': model.areas[l].W for l in range(model.L - 1)})
+             **{f'W{l}': model.areas[l].W.detach().cpu().numpy()
+                for l in range(model.L - 1)})
+
+    # Save diagnostic traces from training (eqs 21–23)
+    diag = history["diag"]
+    diag_save = {}
+    for l in range(model.L - 1):
+        diag_save[f'X_R_mean_l{l}']  = np.array(diag['X_R_mean'][l])   # eq 21 term 2
+        diag_save[f'X_EP_mean_l{l}'] = np.array(diag['X_EP_mean'][l])  # eq 21 term 1
+        diag_save[f'X_EN_mean_l{l}'] = np.array(diag['X_EN_mean'][l])  # eq 22 term 1
+        diag_save[f'dW_frob_l{l}']   = np.array(diag['dW_frob'][l])    # eq 23 norm
+    if diag['dW_area3']:
+        # shape (n_epochs, n_R_area2, n_R_area3) — epoch-mean ΔW^(2,3)
+        diag_save['dW_area3'] = np.array(diag['dW_area3'])
+    np.savez(os.path.join(args.outdir, 'diagnostics.npz'), **diag_save)
+    print(f"  Saved: {os.path.join(args.outdir, 'diagnostics.npz')}")
+
+    diag_csv = os.path.join(args.outdir, 'diagnostics.csv')
+    with open(diag_csv, 'w') as f:
+        headers = ['epoch']
+        for l in range(model.L - 1):
+            headers += [f'X_R_mean_l{l}', f'X_EP_mean_l{l}', f'X_EN_mean_l{l}', f'dW_frob_l{l}']
+        f.write(','.join(headers) + '\n')
+        for ep in range(len(diag['dW_frob'][0])):
+            row = [str(ep + 1)]
+            for l in range(model.L - 1):
+                row += [
+                    f"{diag['X_R_mean'][l][ep]:.6e}",
+                    f"{diag['X_EP_mean'][l][ep]:.6e}",
+                    f"{diag['X_EN_mean'][l][ep]:.6e}",
+                    f"{diag['dW_frob'][l][ep]:.6e}",
+                ]
+            f.write(','.join(row) + '\n')
+    print(f"  Saved: {diag_csv}")
 
     # ── Figures ──────────────────────────────────────────────
     run_figure6(model, X_tr, y_tr, X_te, y_te, history,
                 outdir=os.path.join(args.outdir, 'fig6'),
                 n_rsa_per_class=NRSA, rng=rng)
+
+    if args.with_classification:
+        print("\n── Classification Prediction Eval (unclamped) ──")
+        cls_acc, cls_preds, cls_labels, cls_per_class_acc = eval_class_predictions(
+            model, X_te, y_te, verbose=True
+        )
+        print(f"  Top-layer argmax accuracy: {cls_acc:.4f}")
+        print("  Per-class accuracy:")
+        for cls, acc_c in zip(cls_labels, cls_per_class_acc):
+            print(f"    Class {int(cls)}: {acc_c:.4f}")
+        np.savez(
+            os.path.join(args.outdir, 'classification_eval.npz'),
+            y_true=y_te,
+            y_pred=cls_preds,
+            accuracy=cls_acc,
+            class_labels=cls_labels,
+            class_accuracy=cls_per_class_acc,
+        )
+        print(f"  Saved: {os.path.join(args.outdir, 'classification_eval.npz')}")
 
     run_figure7(model, X_tr, y_tr, X_te, y_te,
                 outdir=os.path.join(args.outdir, 'fig7'),
