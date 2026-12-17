@@ -1,52 +1,40 @@
 """
-snn_pc.py — Spiking Neural Network for Predictive Coding
-Faithful replication of Lee et al. (2024)
-Frontiers in Computational Neuroscience 18:1338280
+snn_pc.py — Spiking Neural Network for Predictive Coding (language edition)
 
-Architecture
-    Area 0 (784)  →  Area 1 (400)  →  Area 2 (225)  →  Area 3 (64)
+Based on Lee et al. (2024), Frontiers in Computational Neuroscience 18:1338280.
+This is the LANGUAGE branch: the model is fed four-letter words rendered in the
+Rumelhart-Siple 14-segment font (see language_data.py) and learns to predict /
+reconstruct that input. Classification and the feedforward-gist pathway are gone;
+the task here is pure predictive-coding reconstruction.
+
+Architecture (classification head removed). Language default is 3 areas on
+bare Rumelhart–Siple segments:
+
+    Area 0 (56)  →  Area 1 (28)  →  Area 2 (14)
+
     Each area l>0: R^l (representation), E+^l, E-^l (error units)
-    FFG pathway:   R^0 → G (16 gist units) → R^l  [fixed, sparse]   (currently disabled)
-    Learning:      Hebbian on inter-areal weights W^{l,l+1}
+    Learning:      Hebbian on inter-areal weights W^{l,l+1} (Eq. 23).
+                   Optional NMF / Lee–Seung update on W0 (--nmf): the same
+                   Hebbian numerator with an explaining-away denominator so
+                   decoder columns cannot all copy the mean word.
     Neurons:       AdEx (adaptive exponential integrate-and-fire)
     Synapses:      AMPA + NMDA kinetics (rise 5 ms, decay 50 ms)
 
-This file is the BATCHED rewrite. Every neuron group carries a leading
-batch dimension B; the whole T-step rollout for B samples is one Python
-loop of length T (not B*T), and every Hebbian update is a single matmul
-per layer instead of B outer products.
+Dynamics are UNCHANGED from the MNIST PC model. Input is the 56-dim
+Rumelhart–Siple stroke code (Area 0 = 56).
 
-Single-sample callers (predict_class, run_sample_full) are thin wrappers
-over the batched core with B=1.
-
-FFG is not yet implemented in the batched path; constructing with
-use_ffg=True raises NotImplementedError.
-
-FIX vs original:
-    PCArea weight init std changed from 0.3/n_R_above → 1.0/n_R_above.
-    The original value produced ~280 pA to Area 1 (below the ~600 pA
-    spike threshold), silently preventing all signal propagation beyond
-    Area 0. 1.0/n_R_above delivers ~900 pA, comfortably above threshold.
-
-This file has been adapted to run the core dynamics and learning in
-PyTorch so the model can take advantage of GPU acceleration where
-available. The public API and entry points remain numpy-friendly via
-small conversion boundaries at the edges.
+FIX vs original (carried over from the MNIST replication):
+    PCArea weight init std 0.3/n_R_above → 1.0/n_R_above, so the top-down
+    prediction current clears the ~600 pA spike threshold.
 """
 
 from __future__ import annotations
 
-import os
 import time
 import warnings
 
-import matplotlib
 import numpy as np
-import torch
 from scipy.stats import rankdata, spearmanr
-
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
 
 warnings.filterwarnings("ignore")
 
@@ -66,65 +54,43 @@ TAU_RISE = 5e-3
 TAU_DEC = 50e-3
 VR = -70.6e-3
 
-DEFAULT_DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-
-
-def _to_numpy(value):
-    if isinstance(value, torch.Tensor):
-        return value.detach().cpu().numpy()
-    return np.asarray(value)
-
-
-def _to_tensor(value, *, device=None, dtype=None):
-    if device is None:
-        device = DEFAULT_DEVICE
-    if isinstance(value, torch.Tensor):
-        tensor = value.to(device=device)
-        if dtype is not None:
-            tensor = tensor.to(dtype=dtype)
-        return tensor
-    return torch.as_tensor(value, device=device, dtype=dtype)
-
 
 # ─────────────────────────────────────────────────────────────
 # 1.  AdEx Neuron Group  (batched: state shape (B, n))
 # ─────────────────────────────────────────────────────────────
-
-
 class NeuronGroup:
-    def __init__(self, n: int, dt: float = 1e-3, B: int = 1, device=None):
+    def __init__(self, n: int, dt: float = 1e-3, B: int = 1):
         self.n = n
         self.B = B
         self.dt = dt
-        self.device = device if device is not None else DEFAULT_DEVICE
         self._alloc(B)
 
     def _alloc(self, B: int):
         self.B = B
-        self.V = torch.full((B, self.n), EL, dtype=torch.float32, device=self.device)
-        self.a = torch.zeros((B, self.n), dtype=torch.float32, device=self.device)
-        self.Y = torch.zeros((B, self.n), dtype=torch.float32, device=self.device)
-        self.X = torch.zeros((B, self.n), dtype=torch.float32, device=self.device)
-        self.spk = torch.zeros((B, self.n), dtype=torch.bool, device=self.device)
-        self.ref = torch.zeros((B, self.n), dtype=torch.int32, device=self.device)
+        self.V = np.full((B, self.n), EL, dtype=np.float32)
+        self.a = np.zeros((B, self.n), dtype=np.float32)
+        self.Y = np.zeros((B, self.n), dtype=np.float32)
+        self.X = np.zeros((B, self.n), dtype=np.float32)
+        self.spk = np.zeros((B, self.n), dtype=bool)
+        self.ref = np.zeros((B, self.n), dtype=np.int32)
 
     def step(self, I_ext):
-        I_ext = _to_tensor(I_ext, device=self.device, dtype=torch.float32)
+        I_ext = np.asarray(I_ext, dtype=np.float32)
         dt = self.dt
         V = self.V
         a = self.a
-        exp_arg = torch.clamp((V - VT) / DELTA_T, -30.0, 20.0)
-        exp_term = GL * DELTA_T * torch.exp(exp_arg)
+        exp_arg = np.clip((V - VT) / DELTA_T, -30.0, 20.0)
+        exp_term = GL * DELTA_T * np.exp(exp_arg)
         dV = (-GL * (V - EL) + exp_term + I_ext - a) / CM * dt
         da = (C_ADP * (V - EL) - a) / TAU_A * dt
-        self.V.add_(dV)
-        self.a.add_(da)
+        self.V += dV
+        self.a += da
 
         in_ref = self.ref > 0
         self.V[in_ref] = VR
         self.ref[in_ref] -= 1
         fired = (self.V > VT) & (~in_ref)
-        self.spk.copy_(fired)
+        self.spk = fired
         self.V[fired] = VR
         self.a[fired] += B_ADP
         self.ref[fired] = TREF
@@ -132,51 +98,39 @@ class NeuronGroup:
 
         dX = (self.Y / TAU_RISE - self.X / TAU_DEC) * dt
         dY = (-self.Y / TAU_DEC) * dt
-        self.X.add_(dX)
-        self.Y.add_(dY)
-        self.X.clamp_(min=0.0)
-        self.Y.clamp_(min=0.0)
+        self.X += dX
+        self.Y += dY
+        np.clip(self.X, 0.0, None, out=self.X)
+        np.clip(self.Y, 0.0, None, out=self.Y)
 
     def reset(self, B: int | None = None):
         if B is not None and B != self.B:
             self._alloc(B)
             return
-        self.V.fill_(EL)
-        self.a.zero_()
-        self.Y.zero_()
-        self.X.zero_()
-        self.spk.zero_()
-        self.ref.zero_()
+        self.V.fill(EL)
+        self.a.fill(0.0)
+        self.Y.fill(0.0)
+        self.X.fill(0.0)
+        self.spk.fill(False)
+        self.ref.fill(0)
 
 
-class FFGPathway:
 # ─────────────────────────────────────────────────────────────
-# 2.  Feedforward Gist (FFG) Pathway  — NOT YET BATCHED
+# 2.  Predictive-Coding Area
 # ─────────────────────────────────────────────────────────────
-    def __init__(self, *args, **kwargs):
-        raise NotImplementedError(
-            "FFG pathway is not implemented in the torch backend. "
-            "Run with use_ffg=False (CLI: --no-ffg)."
-        )
-
-
 class PCArea:
-# ─────────────────────────────────────────────────────────────
-# 3.  Predictive-Coding Area
-# ─────────────────────────────────────────────────────────────
-    def __init__(self, l: int, n_R: int, n_R_above=None, B: int = 1, rng=None, device=None):
+    def __init__(self, l: int, n_R: int, n_R_above=None, B: int = 1, rng=None):
         if rng is None:
             rng = np.random.default_rng()
         self.l = l
         self.n_R = n_R
-        self.device = device if device is not None else DEFAULT_DEVICE
-        self.R = NeuronGroup(n_R, B=B, device=self.device)
-        self.EP = NeuronGroup(n_R, B=B, device=self.device)
-        self.EN = NeuronGroup(n_R, B=B, device=self.device)
+        self.R = NeuronGroup(n_R, B=B)
+        self.EP = NeuronGroup(n_R, B=B)
+        self.EN = NeuronGroup(n_R, B=B)
         if n_R_above is not None:
             scaled_std = 1.0 / n_R_above
             raw = rng.normal(0.0, scaled_std, (n_R, n_R_above)).astype(np.float32)
-            self.W = torch.as_tensor(np.abs(raw), device=self.device)
+            self.W = np.abs(raw)
         else:
             self.W = None
 
@@ -186,81 +140,50 @@ class PCArea:
         self.EN.reset(B)
 
 
+# ─────────────────────────────────────────────────────────────
+# 3.  Full SNN-PC Network  (batched, NumPy)
+# ─────────────────────────────────────────────────────────────
 class SNNPC:
-# ─────────────────────────────────────────────────────────────
-# 4.  Full SNN-PC Network  (batched)
-# ─────────────────────────────────────────────────────────────
-    def __init__(self, area_sizes=None, n_gist=16,
-                 dt=1e-3, lr=1e-7, reg=1e-5,
+    def __init__(self, area_sizes=None,
+                 dt=1e-3, lr=1e-5, reg=1e-7,
+                 nmf: bool = False,
                  tw_ms=100, T_ms=350,
-                 use_ffg=True, syn_gain=1000.0,
-                 use_class_area=False, n_classes=10,
-                 cls_clamp_gain=800.0, clamp_mode="set_I_R",
-                 cls_force_spike_every: int = 1,
-                 rng=None, device=None):
+                 syn_gain=1000.0, rng=None):
         if area_sizes is None:
-            area_sizes = [784, 400, 225, 64]
-        if use_class_area:
-            area_sizes.append(n_classes)
+            area_sizes = [56, 28, 14]
         if rng is None:
             rng = np.random.default_rng()
-        if use_ffg:
-            raise NotImplementedError(
-                "use_ffg=True is not supported in the torch backend. "
-                "Pass use_ffg=False (CLI: --no-ffg)."
-            )
-        self.device = device if device is not None else DEFAULT_DEVICE
-        self.area_sizes = area_sizes
-        self.L = len(area_sizes)
+        self.area_sizes = list(area_sizes)
+        self.n_areas = len(area_sizes)
+        self.L = self.n_areas
         self.dt = dt
         self.lr = lr
         self.reg = reg
+        # W0 Lee–Seung NMF: Hebbian x y^T in the numerator, current
+        # reconstruction energy in the denominator (explaining-away).
+        self.nmf = bool(nmf)
         self.tw = int(tw_ms / (dt * 1000))
         self.T = int(T_ms / (dt * 1000))
-        self.use_ffg = False
         self.I_scale = 1e-12
         self.syn_gain = syn_gain
-        self.use_class_area = use_class_area
-        self.n_classes = n_classes
-        self.cls_clamp_gain = cls_clamp_gain
-        if clamp_mode not in ("set_I_R", "add_clamp_gain", "overwrite_fired"):
-            raise ValueError(
-                f"clamp_mode must be 'set_I_R', 'add_clamp_gain', or 'overwrite_fired'; got {clamp_mode!r}"
-            )
-        self.clamp_mode = clamp_mode
-        self.cls_force_spike_every = cls_force_spike_every
-        self._step_idx = 0
         self.areas = []
-        for l in range(self.L):
-            n_above = area_sizes[l + 1] if l < self.L - 1 else None
-            self.areas.append(PCArea(l, area_sizes[l], n_above, B=1, rng=rng, device=self.device))
-
-    def label_clamp_current(self, labels, gain: float | None = None):
-        if not self.use_class_area:
-            raise ValueError("Classification area is disabled.")
-        if gain is None:
-            gain = self.cls_clamp_gain
-        labels = _to_tensor(labels, device=self.device, dtype=torch.long).reshape(-1)
-        B = labels.shape[0]
-        n_cls = self.area_sizes[-1]
-        clamp = torch.zeros((B, n_cls), dtype=torch.float32, device=self.device)
-        clamp[torch.arange(B, device=self.device), labels] = float(gain)
-        return clamp
+        for l in range(self.n_areas):
+            n_above = area_sizes[l + 1] if l < self.n_areas - 1 else None
+            self.areas.append(PCArea(l, area_sizes[l], n_above, B=1, rng=rng))
 
     def reset_all(self, B: int):
         for area in self.areas:
             area.reset(B)
-        self._step_idx = 0
 
-    def step(self, pixel_pA, class_label=None, class_clamp_gain: float | None = None):
+    def step(self, pixel_pA):
         areas = self.areas
         gain = self.syn_gain
         scale = self.I_scale
 
-        pixel_pA = _to_tensor(pixel_pA, device=self.device, dtype=torch.float32)
+        pixel_pA = np.asarray(pixel_pA, dtype=np.float32)
         areas[0].R.step(pixel_pA * scale)
 
-        for l in range(self.L - 1):
+        for l in range(self.n_areas - 1):
             W = areas[l].W
             R_above = areas[l + 1].R.X
             R_below = areas[l].R.X
@@ -272,224 +195,240 @@ class SNNPC:
             bu_p = areas[l].EP.X @ W
             bu_n = areas[l].EN.X @ W
 
-            if l + 1 < self.L - 1:
+            if l + 1 < self.n_areas - 1:
                 td_p = areas[l + 1].EP.X
                 td_n = areas[l + 1].EN.X
             else:
-                td_p = torch.zeros_like(bu_p)
-                td_n = torch.zeros_like(bu_n)
+                td_p = np.zeros_like(bu_p)
+                td_n = np.zeros_like(bu_n)
 
             I_R = (bu_p - bu_n - td_p + td_n) * gain * scale
-
-            if (self.use_class_area and (l + 1) == (self.L - 1)):
-                if class_label is not None:
-                    if self.clamp_mode == "set_I_R":
-                        I_R = self.label_clamp_current(class_label, class_clamp_gain) * scale
-                    elif self.clamp_mode == "add_clamp_gain":
-                        I_R = I_R + self.label_clamp_current(class_label, class_clamp_gain) * scale
-                    else:
-                        I_R = torch.zeros_like(I_R)
-
             areas[l + 1].R.step(I_R)
 
-            if (self.use_class_area and class_label is not None
-                    and (l + 1) == (self.L - 1) and self.clamp_mode == "overwrite_fired"):
-                top = areas[l + 1].R
-                top.spk.zero_()
-                top.Y.zero_()
-                if (self.cls_force_spike_every > 0
-                        and (self._step_idx % self.cls_force_spike_every == 0)):
-                    lbl = _to_tensor(class_label, device=self.device, dtype=torch.long).reshape(-1)
-                    bidx = torch.arange(lbl.shape[0], device=self.device)
-                    top.spk[bidx, lbl] = True
-                    top.Y[bidx, lbl] = 1.0
-                    top.V[bidx, lbl] = VR
-                    top.a[bidx, lbl] += B_ADP
-                    top.ref[bidx, lbl] = TREF
+    def run_batch(self, pixel_pA, reset: bool = True):
+        """Run a T-step simulation for a batch of inputs.
 
-        self._step_idx += 1
+        reset=True  → fresh state (standard trial).
+        reset=False → keep neuron/synapse state from the previous run_batch,
+                      which is what lets one presentation carry over into the
+                      next (used for the repetition / carry-over analysis).
 
-    def run_batch(self, pixel_pA, class_label=None, class_clamp_gain: float | None = None):
-        pixel_pA = _to_tensor(pixel_pA, device=self.device, dtype=torch.float32)
+        Returns time-averaged traces over the last tw ms:
+            X_R  {l: (B, n)}  representation traces, l = 0..L-1
+            X_EP {l: (B, n)}  positive-error traces, l = 0..L-2
+            X_EN {l: (B, n)}  negative-error traces, l = 0..L-2
+        """
+        pixel_pA = np.asarray(pixel_pA, dtype=np.float32)
         if pixel_pA.ndim != 2:
-            raise ValueError(f"pixel_pA must be (B, n0); got shape {tuple(pixel_pA.shape)}")
+            raise ValueError(f"pixel_pA must be (B, n0); got shape {pixel_pA.shape}")
         B = pixel_pA.shape[0]
 
-        if class_label is not None:
-            class_label = _to_tensor(class_label, device=self.device, dtype=torch.long).reshape(-1)
-            if class_label.shape[0] != B:
-                raise ValueError(
-                    f"class_label batch dim {class_label.shape[0]} != pixel_pA batch dim {B}"
-                )
+        if reset:
+            self.reset_all(B)
 
-        self.reset_all(B)
-        n = self.T
-        tw = self.tw
-
-        R_buf = {l: [] for l in range(self.L)}
-        EP_buf = {l: [] for l in range(self.L - 1)}
-        EN_buf = {l: [] for l in range(self.L - 1)}
+        n, tw = self.T, self.tw
+        R_acc = {l: np.zeros((B, self.area_sizes[l]), dtype=np.float64) for l in range(self.L)}
+        EP_acc = {l: np.zeros((B, self.area_sizes[l]), dtype=np.float64) for l in range(self.L - 1)}
+        EN_acc = {l: np.zeros((B, self.area_sizes[l]), dtype=np.float64) for l in range(self.L - 1)}
 
         for t in range(n):
-            self.step(pixel_pA, class_label=class_label, class_clamp_gain=class_clamp_gain)
+            self.step(pixel_pA)
             if t >= n - tw:
                 for l in range(self.L):
-                    R_buf[l].append(self.areas[l].R.X.detach().clone())
+                    R_acc[l] += self.areas[l].R.X
                 for l in range(self.L - 1):
-                    EP_buf[l].append(self.areas[l].EP.X.detach().clone())
-                    EN_buf[l].append(self.areas[l].EN.X.detach().clone())
+                    EP_acc[l] += self.areas[l].EP.X
+                    EN_acc[l] += self.areas[l].EN.X
 
-        X_R = {l: torch.stack(R_buf[l], dim=0).mean(dim=0) for l in range(self.L)}
-        X_EP = {l: torch.stack(EP_buf[l], dim=0).mean(dim=0) for l in range(self.L - 1)}
-        X_EN = {l: torch.stack(EN_buf[l], dim=0).mean(dim=0) for l in range(self.L - 1)}
+        X_R = {l: (R_acc[l] / tw).astype(np.float32) for l in range(self.L)}
+        X_EP = {l: (EP_acc[l] / tw).astype(np.float32) for l in range(self.L - 1)}
+        X_EN = {l: (EN_acc[l] / tw).astype(np.float32) for l in range(self.L - 1)}
         return X_R, X_EP, X_EN
 
-    def run_sample_full(self, pixel_pA, class_label: int | None = None, class_clamp_gain: float | None = None):
-        pA_B = _to_tensor(pixel_pA, device=self.device, dtype=torch.float32).reshape(1, -1)
-        lbl_B = torch.tensor([int(class_label)], device=self.device, dtype=torch.long) if class_label is not None else None
-        X_R, X_EP, X_EN = self.run_batch(pA_B, lbl_B, class_clamp_gain)
-        X_R = {l: _to_numpy(X_R[l][0]) for l in range(self.L)}
-        X_EP = {l: _to_numpy(X_EP[l][0]) for l in range(self.L - 1)}
-        X_EN = {l: _to_numpy(X_EN[l][0]) for l in range(self.L - 1)}
-        return X_R, X_EP, X_EN
+    def run_steps(self, pixel_pA, n_steps: int, reset: bool = True, acc_last: int | None = None):
+        """Run exactly n_steps with a (possibly blank) clamped input.
 
-    def predict_classes(self, pixel_pA):
-        if not self.use_class_area:
-            raise ValueError("Classification area is disabled.")
-        pixel_pA = _to_tensor(pixel_pA, device=self.device, dtype=torch.float32)
+        Unlike run_batch this does not force T=350. Used for word–blank–word
+        protocols. Returns traces averaged over the last acc_last steps
+        (default min(n_steps, tw)).
+        """
+        pixel_pA = np.asarray(pixel_pA, dtype=np.float32)
+        if pixel_pA.ndim != 2:
+            raise ValueError(f"pixel_pA must be (B, n0); got shape {pixel_pA.shape}")
         B = pixel_pA.shape[0]
-        self.reset_all(B)
-        n, tw = self.T, self.tw
-        XR_below_buf = []
-        for t in range(n):
-            self.step(pixel_pA, class_label=None)
-            if t >= n - tw:
-                XR_below_buf.append(self.areas[self.L - 2].R.X.detach().clone())
-        X_R_below = torch.stack(XR_below_buf, dim=0).mean(dim=0)
-        logits = X_R_below @ self.areas[self.L - 2].W
-        return _to_numpy(torch.argmax(logits, dim=1)).astype(int)
+        if reset:
+            self.reset_all(B)
+        n_steps = int(n_steps)
+        if acc_last is None:
+            acc_last = min(n_steps, self.tw)
+        acc_last = max(1, min(int(acc_last), n_steps))
 
-    def predict_class(self, pixel_pA):
-        return int(self.predict_classes(np.asarray(pixel_pA)[None, :])[0])
+        R_acc = {l: np.zeros((B, self.area_sizes[l]), dtype=np.float64) for l in range(self.L)}
+        EP_acc = {l: np.zeros((B, self.area_sizes[l]), dtype=np.float64) for l in range(self.L - 1)}
+        EN_acc = {l: np.zeros((B, self.area_sizes[l]), dtype=np.float64) for l in range(self.L - 1)}
+        for t in range(n_steps):
+            self.step(pixel_pA)
+            if t >= n_steps - acc_last:
+                for l in range(self.L):
+                    R_acc[l] += self.areas[l].R.X
+                for l in range(self.L - 1):
+                    EP_acc[l] += self.areas[l].EP.X
+                    EN_acc[l] += self.areas[l].EN.X
+        X_R = {l: (R_acc[l] / acc_last).astype(np.float32) for l in range(self.L)}
+        X_EP = {l: (EP_acc[l] / acc_last).astype(np.float32) for l in range(self.L - 1)}
+        X_EN = {l: (EN_acc[l] / acc_last).astype(np.float32) for l in range(self.L - 1)}
+        return X_R, X_EP, X_EN
 
     def weight_update(self, X_R: dict, X_EP: dict, X_EN: dict):
-        """Applies eq 23 weight update. Returns {l: dW_ndarray} for diagnostics."""
+        """Eq. 23 Hebbian update. If nmf=True, W0 uses Lee–Seung NMF.
+
+        Paper Hebbian:  ΔW ∝ (E+ − E−)^T R_above
+        NMF (W0):       W ← W ⊙ (R0^T R1) / (W R1^T R1)
+        Same Hebbian correlation in the numerator; the denominator is the
+        energy already explained by the current decoder, so later columns
+        cannot all copy the same mean-word template.
+        """
         B = next(iter(X_R.values())).shape[0]
         dW_out = {}
         for l in range(self.L - 1):
-            r_above = _to_tensor(X_R[l + 1], device=self.device, dtype=torch.float32)
-            ep = _to_tensor(X_EP[l], device=self.device, dtype=torch.float32)
-            en = _to_tensor(X_EN[l], device=self.device, dtype=torch.float32)
-            g_W = (self.areas[l].W > 0).to(dtype=self.areas[l].W.dtype)
-            dW = self.lr * (ep.T @ r_above - en.T @ r_above) / B - self.reg * g_W
-            self.areas[l].W.add_(dW)
-            self.areas[l].W.clamp_(min=0.0)
-            # Column-wise L2 normalization on the class layer so no
-            # single class column dominates by magnitude alone.
-            if self.use_class_area and (l + 1) == (self.L - 1):
-                col_norms = self.areas[l].W.norm(dim=0, keepdim=True).clamp(min=1e-10)
-                self.areas[l].W.div_(col_norms)
-            dW_out[l] = dW.detach().cpu().numpy()
+            W = self.areas[l].W
+            r_above = np.asarray(X_R[l + 1], dtype=np.float32)
+            ep = np.asarray(X_EP[l], dtype=np.float32)
+            en = np.asarray(X_EN[l], dtype=np.float32)
+            if self.nmf and l == 0:
+                r_below = np.asarray(X_R[0], dtype=np.float32)
+                num = (r_below.T @ r_above) / B
+                den = W @ ((r_above.T @ r_above) / B) + 1e-8
+                ratio = np.maximum(num, 0.0) / den
+                dW = W * (ratio - 1.0)
+                W *= ratio
+                np.clip(W, 0.0, None, out=W)
+                dW_out[l] = dW
+                continue
+            g_W = (W > 0).astype(W.dtype)
+            hebb = (ep.T @ r_above - en.T @ r_above) / B
+            dW = self.lr * hebb - self.reg * g_W
+            W += dW
+            np.clip(W, 0.0, None, out=W)
+            dW_out[l] = dW
         return dW_out
 
 
 # ─────────────────────────────────────────────────────────────
-# 5.  Input Preprocessing
+# 4.  Input preprocessing
 # ─────────────────────────────────────────────────────────────
-def preprocess_image(img_flat, lo: float = 600.0, hi: float = 3000.0):
-    x = _to_tensor(img_flat, device="cpu", dtype=torch.float32) / 255.0
-    n = torch.linalg.norm(x)
-    if float(n) > 1e-10:
-        x = x / n
-    xmin = torch.min(x)
-    xmax = torch.max(x)
-    if float(xmax - xmin) > 0.0:
-        x = (x - xmin) / (xmax - xmin)
-    return _to_numpy(x * (hi - lo) + lo)
+def preprocess_batch(X, lo: float = 0.0, hi: float = 3000.0):
+    """Map binary segment vectors (0/1) to input currents in pA.
 
+    Segment ON → hi pA (well above the ~600 pA spike threshold),
+    segment/pixel OFF → lo pA. Accepts (N, D) or (D,) — D=800 for images,
+    D=56 for the flat segment code.
 
-def preprocess_batch(X):
-    return np.stack([preprocess_image(X[i]) for i in range(len(X))])
+    This is operationally the same as the MNIST preprocess for binary input:
+    MNIST's L2-norm + min-max rescaling maps its min value to lo and its max to
+    hi, and a binary word vector always has both a 0 and a 1, so it reduces to
+    exactly `x*(hi-lo)+lo`. The ONE deliberate language difference is lo=0 (not
+    600): with the binary font an OFF current of 600 pA sits right at the AdEx
+    spike threshold, so OFF segments still fired and washed out the contrast
+    between words (Area-1 representations became nearly identical). Making OFF
+    segments truly silent (lo=0) restores word-specific representations. hi=3000
+    matches MNIST.
+    """
+    x = np.asarray(X, dtype=np.float32)
+    return x * (hi - lo) + lo
 
 
 # ─────────────────────────────────────────────────────────────
-# 6.  NRMSE — works for (n,) or (B, n) (last-axis reduction)
+# 5.  NRMSE — works for (n,) or (B, n) (last-axis reduction)
 # ─────────────────────────────────────────────────────────────
 def compute_nrmse(actual, predicted):
-    actual_t = _to_tensor(actual, device="cpu", dtype=torch.float32)
-    predicted_t = _to_tensor(predicted, device="cpu", dtype=torch.float32)
-    rmse = torch.sqrt(torch.mean((actual_t - predicted_t) ** 2, dim=-1))
-    r = torch.max(actual_t, dim=-1).values - torch.min(actual_t, dim=-1).values
-    if rmse.ndim == 0:
-        return torch.tensor(0.0) if float(r) < 1e-10 else rmse / r
-    out = torch.zeros_like(rmse)
+    """Normalized RMSE, normalized by the target's range (max - min).
+
+    This is the SAME metric as the MNIST code (range normalization); the only
+    addition is vectorization over a leading batch axis. Range normalization is
+    fragile when the target's across-neuron variance collapses (the deep areas
+    can saturate toward a near-uniform vector, shrinking max-min and inflating
+    NRMSE), but it is kept identical to MNIST to avoid operational differences.
+    """
+    actual = np.asarray(actual, dtype=np.float32)
+    predicted = np.asarray(predicted, dtype=np.float32)
+    rmse = np.sqrt(np.mean((actual - predicted) ** 2, axis=-1))
+    r = actual.max(axis=-1) - actual.min(axis=-1)
+    if np.ndim(rmse) == 0:
+        return np.float32(0.0) if r < 1e-10 else np.float32(rmse / r)
+    out = np.zeros_like(rmse)
     mask = r > 1e-10
     out[mask] = rmse[mask] / r[mask]
     return out
 
 
-def train_snn_pc(model: SNNPC, X_train, y_train,
+# ─────────────────────────────────────────────────────────────
+# 6.  Training loop (reconstruction, frequency-weighted sampling)
+# ─────────────────────────────────────────────────────────────
+def train_snn_pc(model: SNNPC, X_train,
                  n_epochs=50, batch_size=32,
-                 verbose=True, log_interval=5,
-                 use_classification=False,
-                 class_clamp_gain: float | None = None,
-                 rng=None):
+                 samples_per_epoch=None, sample_p=None,
+                 verbose=True, log_interval=5, rng=None,
+                 restore_best=True, early_stop_patience=None):
+    """Train the network on word encodings.
+
+    sample_p : optional (N,) probability vector over training items. When given,
+               each epoch draws `samples_per_epoch` items WITH REPLACEMENT
+               according to sample_p (frequency-weighted presentation). When
+               None, falls back to a uniform permutation of the training set.
+
+    restore_best : keep a snapshot of the weights at the epoch with the lowest
+               Area-1 (input) reconstruction NRMSE and restore it at the end.
+    early_stop_patience : if set, stop once the Area-1 NRMSE has not improved for
+               this many consecutive epochs.
+    """
     N = len(X_train)
-    n_batches = N // batch_size
     if rng is None:
         rng = np.random.default_rng()
+    if samples_per_epoch is None:
+        samples_per_epoch = N
+
     history = {
         "nrmse": {l: [] for l in range(model.L - 1)},
-        "cls_acc": [],
         "epoch_time": [],
-        # Diagnostic traces (see paper eqs 21–23):
-        #   X_R_mean[l]  — mean of X_R[l+1] over tw window (eq 21 second term)
-        #   X_EP_mean[l] — mean of X_EP[l]  over tw window (eq 21 first term)
-        #   X_EN_mean[l] — mean of X_EN[l]  over tw window (eq 22 first term)
-        #   dW_frob[l]   — Frobenius norm of ΔW^(l,l+1) (eq 23)
-        #   dW_area3     — epoch-mean ΔW^(2,3) matrix (eq 23 at area 3 boundary)
+        "best_epoch": None,
         "diag": {
             "X_R_mean":  {l: [] for l in range(model.L - 1)},
             "X_EP_mean": {l: [] for l in range(model.L - 1)},
             "X_EN_mean": {l: [] for l in range(model.L - 1)},
             "dW_frob":   {l: [] for l in range(model.L - 1)},
-            "dW_area3":  [],
         },
     }
 
+    best_metric = np.inf
+    best_epoch = -1
+    best_W = None
+    since_improve = 0
+
     for epoch in range(n_epochs):
         t0 = time.time()
-        perm = rng.permutation(N)
-        ep_nrmse    = {l: [] for l in range(model.L - 1)}
-        ep_cls_acc  = []
-        ep_XR_mean  = {l: [] for l in range(model.L - 1)}
-        ep_EP_mean  = {l: [] for l in range(model.L - 1)}
-        ep_EN_mean  = {l: [] for l in range(model.L - 1)}
-        ep_dW_frob  = {l: [] for l in range(model.L - 1)}
-        ep_dW3_accum = None
+        if sample_p is not None:
+            stream = rng.choice(N, size=int(samples_per_epoch), replace=True, p=sample_p)
+        else:
+            stream = rng.permutation(N)
+        n_batches = max(1, len(stream) // batch_size)
+
+        ep_nrmse   = {l: [] for l in range(model.L - 1)}
+        ep_XR_mean = {l: [] for l in range(model.L - 1)}
+        ep_EP_mean = {l: [] for l in range(model.L - 1)}
+        ep_EN_mean = {l: [] for l in range(model.L - 1)}
+        ep_dW_frob = {l: [] for l in range(model.L - 1)}
 
         for b in range(n_batches):
-            idx = perm[b * batch_size: (b + 1) * batch_size]
+            idx = stream[b * batch_size: (b + 1) * batch_size]
+            if len(idx) == 0:
+                continue
             pA_B = preprocess_batch(X_train[idx])
-
-            label_B = None
-            if use_classification and model.use_class_area:
-                label_B = y_train[idx].astype(np.int64)
-
-            X_R, X_EP, X_EN = model.run_batch(
-                pA_B,
-                class_label=label_B,
-                class_clamp_gain=class_clamp_gain,
-            )
-
-            if use_classification and model.use_class_area:
-                preds = torch.argmax(X_R[model.L - 1], dim=1)
-                ep_cls_acc.extend((_to_numpy(preds == _to_tensor(label_B, device=model.device, dtype=torch.long))).astype(float).tolist())
+            X_R, X_EP, X_EN = model.run_batch(pA_B)
 
             for l in range(model.L - 1):
                 pred_l = X_R[l + 1] @ model.areas[l].W.T
-                ep_nrmse[l].extend(_to_numpy(compute_nrmse(X_R[l], pred_l)).tolist())
-                # Eq 21: second term (X_R[l+1]) and first term (X_EP[l], X_EN[l])
+                ep_nrmse[l].extend(compute_nrmse(X_R[l], pred_l).tolist())
                 ep_XR_mean[l].append(float(X_R[l + 1].mean()))
                 ep_EP_mean[l].append(float(X_EP[l].mean()))
                 ep_EN_mean[l].append(float(X_EN[l].mean()))
@@ -497,51 +436,116 @@ def train_snn_pc(model: SNNPC, X_train, y_train,
             dW_batch = model.weight_update(X_R, X_EP, X_EN)
             for l in range(model.L - 1):
                 ep_dW_frob[l].append(float(np.linalg.norm(dW_batch[l])))
-            # Accumulate raw ΔW^(2,3) (eq 23 at area 3 boundary) for epoch-mean save
-            if 2 < model.L - 1:
-                if ep_dW3_accum is None:
-                    ep_dW3_accum = np.zeros_like(dW_batch[2])
-                ep_dW3_accum += dW_batch[2]
 
         elapsed = time.time() - t0
-
         for l in range(model.L - 1):
             history["nrmse"][l].append(float(np.mean(ep_nrmse[l])))
             history["diag"]["X_R_mean"][l].append(float(np.mean(ep_XR_mean[l])))
             history["diag"]["X_EP_mean"][l].append(float(np.mean(ep_EP_mean[l])))
             history["diag"]["X_EN_mean"][l].append(float(np.mean(ep_EN_mean[l])))
             history["diag"]["dW_frob"][l].append(float(np.mean(ep_dW_frob[l])))
-        if 2 < model.L - 1 and ep_dW3_accum is not None:
-            history["diag"]["dW_area3"].append(ep_dW3_accum / n_batches)
-
-        history["cls_acc"].append(
-            float(np.mean(ep_cls_acc))
-            if (use_classification and model.use_class_area and len(ep_cls_acc) > 0)
-            else float("nan")
-        )
         history["epoch_time"].append(elapsed)
+
+        metric = history["nrmse"][0][-1]
+        if metric < best_metric - 1e-6:
+            best_metric = metric
+            best_epoch = epoch
+            best_W = [model.areas[l].W.copy() for l in range(model.L - 1)]
+            since_improve = 0
+        else:
+            since_improve += 1
 
         if verbose and (epoch % log_interval == 0 or epoch == n_epochs - 1):
             nstr = "  |  ".join(
-                f"Area{l+1}: {history['nrmse'][l][-1]:.4f}"
-                for l in range(model.L - 1)
+                f"Area{l+1}: {history['nrmse'][l][-1]:.4f}" for l in range(model.L - 1)
             )
-            if use_classification and model.use_class_area:
-                print(
-                    f"  Epoch {epoch+1:3d}/{n_epochs}  |  {nstr}"
-                    f"  |  ClsAcc: {history['cls_acc'][-1]:.3f}  |  {elapsed:.1f}s"
-                )
-            else:
-                print(f"  Epoch {epoch+1:3d}/{n_epochs}  |  {nstr}  |  {elapsed:.1f}s")
+            print(f"  Epoch {epoch+1:3d}/{n_epochs}  |  {nstr}  |  {elapsed:.1f}s")
+
+        if early_stop_patience is not None and since_improve >= early_stop_patience:
+            if verbose:
+                print(f"  Early stop at epoch {epoch+1} "
+                      f"(no Area-1 improvement for {early_stop_patience} epochs)")
+            break
+
+    history["best_epoch"] = best_epoch + 1
+    if restore_best and best_W is not None:
+        for l in range(model.L - 1):
+            model.areas[l].W[...] = best_W[l]
+        if verbose:
+            print(f"  Restored best weights from epoch {best_epoch+1} "
+                  f"(Area-1 NRMSE={best_metric:.4f})")
     return history
 
 
+
+# ─────────────────────────────────────────────────────────────
+# 7.  Representation / prediction-error readout
+# ─────────────────────────────────────────────────────────────
+def get_representations(model: SNNPC, X, chunk_size: int = 32, verbose: bool = False):
+    """Run the model over inputs X and return per-item traces.
+
+    Returns:
+        R_list  — list of dicts {l: X_R[l]} per item
+        EP_list — list of dicts {l: X_EP[l]} per item
+        EN_list — list of dicts {l: X_EN[l]} per item
+    """
+    N = len(X)
+    R_list = [None] * N
+    EP_list = [None] * N
+    EN_list = [None] * N
+    for start in range(0, N, chunk_size):
+        end = min(start + chunk_size, N)
+        pA_B = preprocess_batch(X[start:end])
+        X_R, X_EP, X_EN = model.run_batch(pA_B)
+        for j in range(end - start):
+            i = start + j
+            R_list[i] = {l: X_R[l][j] for l in range(model.L)}
+            EP_list[i] = {l: X_EP[l][j] for l in range(model.L - 1)}
+            EN_list[i] = {l: X_EN[l][j] for l in range(model.L - 1)}
+        if verbose:
+            print(f"    {end}/{N}")
+    return R_list, EP_list, EN_list
+
+
+def prediction_error(model: SNNPC, X, area: int = 0, chunk_size: int = 32):
+    """Per-item prediction error at a given area boundary.
+
+    Returns two arrays of length N:
+        err_neuron — mean error-neuron activity  (X_EP[area] + X_EN[area]).mean
+                     (the network's own PC prediction-error signal)
+        nrmse      — NRMSE between area's R trace and the top-down prediction
+                     from the area above (reconstruction error at that area)
+    """
+    N = len(X)
+    err_neuron = np.zeros(N, dtype=np.float32)
+    nrmse = np.zeros(N, dtype=np.float32)
+    for start in range(0, N, chunk_size):
+        end = min(start + chunk_size, N)
+        pA_B = preprocess_batch(X[start:end])
+        X_R, X_EP, X_EN = model.run_batch(pA_B)
+        pred = X_R[area + 1] @ model.areas[area].W.T
+        err_neuron[start:end] = (X_EP[area] + X_EN[area]).mean(axis=1)
+        nrmse[start:end] = compute_nrmse(X_R[area], pred)
+    return err_neuron, nrmse
+
+
+def reconstruct(model: SNNPC, X_R_item, area: int = 0):
+    """Top-down reconstruction of the input from a representation dict.
+
+    pred_area = W[area] @ X_R[area+1].  For area=0 this is the input
+    reconstruction from area 1.
+    """
+    return model.areas[area].W @ X_R_item[area + 1]
+
+
+# ─────────────────────────────────────────────────────────────
+# 8.  Representational similarity (optional analysis helpers)
+# ─────────────────────────────────────────────────────────────
 def compute_rdm(representations):
-    reps = _to_numpy(representations)
+    reps = np.asarray(representations)
     Xr = rankdata(reps, axis=1, method="average")
     X = Xr - Xr.mean(axis=1, keepdims=True)
-    nrm = np.linalg.norm(X, axis=1, keepdims=True)
-    nrm = np.maximum(nrm, 1e-10)
+    nrm = np.maximum(np.linalg.norm(X, axis=1, keepdims=True), 1e-10)
     X = X / nrm
     sim = X @ X.T
     np.clip(sim, -1.0, 1.0, out=sim)
@@ -549,54 +553,13 @@ def compute_rdm(representations):
 
 
 def second_order_rsa(rdm_a, rdm_b) -> float:
-    rdm_a = _to_numpy(rdm_a)
-    rdm_b = _to_numpy(rdm_b)
-    N = rdm_a.shape[0]
-    idx = np.triu_indices(N, k=1)
+    rdm_a = np.asarray(rdm_a)
+    rdm_b = np.asarray(rdm_b)
+    idx = np.triu_indices(rdm_a.shape[0], k=1)
     rho, _ = spearmanr(rdm_a[idx], rdm_b[idx])
     return float(rho)
 
 
-def add_noise(X, sigma_pA: float = 300.0, rng=None):
-    if rng is None:
-        rng = np.random.default_rng()
-    sigma_px = sigma_pA * 255.0 / 3000.0
-    noise = rng.normal(0.0, sigma_px, np.asarray(X).shape)
-    return np.clip(np.asarray(X, dtype=np.float32) + noise, 0.0, 255.0)
-
-
-def add_occlusion(X, patch_size: int = 9, rng=None):
-    if rng is None:
-        rng = np.random.default_rng()
-    out = np.asarray(X, dtype=np.float32).copy()
-    imgs = out.reshape(-1, 28, 28)
-    for img in imgs:
-        r = rng.integers(0, 28 - patch_size)
-        c = rng.integers(0, 28 - patch_size)
-        img[r:r + patch_size, c:c + patch_size] = 0.0
-    return imgs.reshape(out.shape)
-
-
-def get_representations(model: SNNPC, X,
-                        area: int = 1, verbose: bool = False,
-                        chunk_size: int = 32):
-    N = len(X)
-    R_list = [None] * N
-    for start in range(0, N, chunk_size):
-        end = min(start + chunk_size, N)
-        pA_B = preprocess_batch(X[start:end])
-        X_R, _, _ = model.run_batch(pA_B)
-        for j in range(end - start):
-            R_list[start + j] = {l: _to_numpy(X_R[l][j]) for l in range(model.L)}
-        if verbose:
-            print(f"    {end}/{N}")
-    R_mat = np.array([R_list[i][area] for i in range(N)])
-    return R_mat, R_list
-
-
-def linear_decode(R_tr, y_tr, R_te, y_te, random_state=None):
-    from sklearn.linear_model import LogisticRegression
-
-    clf = LogisticRegression(max_iter=1000, C=1.0, random_state=random_state)
-    clf.fit(_to_numpy(R_tr), _to_numpy(y_tr))
-    return float(clf.score(_to_numpy(R_te), _to_numpy(y_te))), clf
+# Names used by run_experiment.py
+preprocess_batch = preprocess_batch
+get_representations = get_representations

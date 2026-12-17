@@ -1,0 +1,2 @@
+epoch,nrmse_l0,X_R_mean_l0,X_EP_mean_l0,X_EN_mean_l0,dW_frob_l0,nrmse_l1,X_R_mean_l1,X_EP_mean_l1,X_EN_mean_l1,dW_frob_l1
+1,4.544606e-01,3.862587e+00,3.580690e+00,5.474367e+00,1.380989e-01,2.553743e+00,6.911205e+00,5.493855e+00,5.480569e+00,9.237955e-03

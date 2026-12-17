@@ -1,2 +1,22 @@
-CLAUDE.md
-summary_session.md
+# caches / editor
+__pycache__/
+*.pyc
+.history/
+.vscode/
+.venv/
+.DS_Store
+
+# cluster / old MNIST
+logs/
+mnist_cache/
+*.pdf
+
+# keep language results; ignore other experiment dumps
+results/
+results_add_clamp_gain/
+results_overwrite_fired/
+results_set_IR/
+results_lang_56*/
+results_lang_div/
+results_lang_smoke/
+results_lang_segpop_smoke/

@@ -1002,7 +1002,7 @@ Number of units in R
 
 400
 
-nE+1
+nE1+
 
 1
 Number of units in E+
@@ -2247,3 +2247,5 @@ Neuron 92, 766–772. doi: 10.1016/j.neuron.2016.09.057
 19
 
 frontiersin.org
+
+
