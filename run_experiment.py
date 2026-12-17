@@ -1,319 +1,411 @@
 """
-run_experiment.py — Full experiment runner for Lee et al. (2024) SNN-PC replication.
+run_experiment.py — Language SNN-PC experiment runner.
 
-Reproduces:
-  Figure 6 — NRMSE learning curves + RDMs + second-order RSA
-  Figure 7 — Robustness: Clean / Noise / Occlude
-  Figure 8 — FFG ablation: PC+FFG vs PC-only vs FFG-only
+Task: predictive-coding reconstruction of four-letter words in the
+Rumelhart–Siple 14-segment font (56 stroke features, not pixels).
+
+Default: Area 0 = 56, 3 areas (56 → 28 → 14). Pure Hebbian PC learning.
+Sampling is Zipf-like (p ∝ frequency^4) so rare words stay rare.
+Frequency plots use letter error, not Area-0 trace NRMSE.
+
+Words are presented with frequency-weighted sampling, and we probe:
+  1. Frequency effect
+  2. Repetition / carry-over
+  3. Orthographic neighborhood (analysis only)
 
 Usage:
-  python run_experiment.py              # full paper setup
-  python run_experiment.py --smoke      # fast smoke-test
-  python run_experiment.py --no-fig8   # skip ablation
+  python run_experiment.py                 # 56→28→14, paper Hebbian
+  python run_experiment.py --nmf           # W0 Lee–Seung NMF (decoder diversity)
+  python run_experiment.py --hidden 40 20
+  python run_experiment.py --smoke
 """
 
-import argparse, os, time, warnings
+import argparse
+import os
+import warnings
+
 import numpy as np
 import matplotlib
-matplotlib.use('Agg')
+matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from scipy.stats import spearmanr
 
-warnings.filterwarnings('ignore')
+warnings.filterwarnings("ignore")
 
-from snn_pc import (SNNPC, train_snn_pc, preprocess_image,
-                    compute_rdm, second_order_rsa,
-                    get_representations, linear_decode,
-                    add_noise, add_occlusion, compute_nrmse)
-from load_data import load_mnist
+from snn_pc import (SNNPC, train_snn_pc, preprocess_batch,
+                    get_representations, prediction_error, reconstruct,
+                    compute_nrmse, compute_rdm, second_order_rsa)
+from language_data import (load_lexicon, frequency_weights, N_SEGMENTS, N_LETTERS,
+                           IMAGE_SHAPE, soft_recon_to_font,
+                           soft_segments_to_font, render_word_image,
+                           decode_word_from_segments,
+                           render_soft_segments_as_font,
+                           decode_word_image_nearest)
 
 
 # ─────────────────────────────────────────────────────────────
-# Helpers
+# Plotting helpers
 # ─────────────────────────────────────────────────────────────
-
-def reconstruct_from_area1(model, X_R_dict):
-    """pred_0 = W[0] @ X_R[1]"""
-    return model.areas[0].W @ X_R_dict[1]
-
-
-def plot_reconstructions(model, X_samples, y_samples, R_list,
-                         title, outpath):
-    classes = sorted(set(y_samples))
-    n_cls   = len(classes)
-    fig, axes = plt.subplots(2, n_cls, figsize=(n_cls * 1.1, 2.6))
-    if n_cls == 1:
-        axes = axes.reshape(2, 1)
-    for ci, c in enumerate(classes):
-        idx = np.where(np.array(y_samples) == c)[0]
-        if len(idx) == 0:
-            continue
-        i   = idx[0]
-        inp = np.array(X_samples[i]).reshape(28, 28)
-        rec = reconstruct_from_area1(model, R_list[i]).reshape(28, 28)
-        axes[0, ci].imshow(inp, cmap='gray', vmin=0, vmax=255)
-        axes[0, ci].axis('off')
-        axes[0, ci].set_title(str(c), fontsize=7)
-        axes[1, ci].imshow(rec, cmap='gray')
-        axes[1, ci].axis('off')
-    axes[0, 0].set_ylabel('Input', fontsize=7)
-    axes[1, 0].set_ylabel('Recon', fontsize=7)
-    fig.suptitle(title, fontsize=8)
-    plt.tight_layout()
-    plt.savefig(outpath, dpi=120, bbox_inches='tight')
-    plt.close()
-    print(f"  Saved: {outpath}")
-
-
 def plot_nrmse_curves(history, outpath):
-    n = len(history['nrmse'])
+    n = len(history["nrmse"])
     fig, axes = plt.subplots(1, n, figsize=(3.5 * n, 3))
     if n == 1:
         axes = [axes]
     for l, ax in enumerate(axes):
-        ax.plot(range(1, len(history['nrmse'][l]) + 1),
-                history['nrmse'][l], lw=1.5, color='steelblue')
-        ax.set_xlabel('Epoch')
-        ax.set_ylabel('NRMSE')
-        ax.set_title(f'Area {l+1}')
+        ax.plot(range(1, len(history["nrmse"][l]) + 1), history["nrmse"][l],
+                lw=1.5, color="steelblue")
+        ax.set_xlabel("Epoch")
+        ax.set_ylabel("NRMSE")
+        ax.set_title(f"Area {l+1}")
         ax.grid(True, alpha=0.3)
-    fig.suptitle('Prediction Error During Training', fontsize=9)
+    fig.suptitle("Prediction error during training", fontsize=9)
     plt.tight_layout()
-    plt.savefig(outpath, dpi=120, bbox_inches='tight')
+    plt.savefig(outpath, dpi=120, bbox_inches="tight")
     plt.close()
     print(f"  Saved: {outpath}")
 
 
-def eval_rsa_and_decode(model, X_eval, y_eval, X_train_rep, y_train_rep,
-                        n_per_class=None, rng=None, decode_random_state=None):
+def _to_show(arr, lo=None, hi=None):
+    """Scale an array to [0, 1] for imshow.
+
+    Default uses 2nd–98th percentiles so a few hot pixels don't crush contrast
+    (soft Hebbian reconstructions otherwise look like gray mush even when they
+    correlate ~0.85 with the input).
     """
-    Returns: rho (RSA vs input), decode_acc
+    arr = np.asarray(arr, dtype=np.float32)
+    if lo is None:
+        lo = float(np.percentile(arr, 2))
+    if hi is None:
+        hi = float(np.percentile(arr, 98))
+    if hi <= lo:
+        lo, hi = float(arr.min()), float(arr.max())
+    return np.clip((arr - lo) / (hi - lo + 1e-10), 0.0, 1.0)
+
+
+def plot_reconstructions(model, words, X, R_list, outpath, n_show=8, shape=None):
+    """Input vs. top-down reconstruction (W @ Area-1 R).
+
+    Segments shown as 14×4 stroke grid; image encoding uses 20×40.
+    Soft / blurry recon is expected from linear Hebbian PC.
     """
-    if rng is None:
-        rng = np.random.default_rng()
-    if n_per_class is not None:
-        idx = []
-        for c in sorted(set(y_eval)):
-            ci = np.where(y_eval == c)[0]
-            sel = rng.choice(ci, min(n_per_class, len(ci)), replace=False)
-            idx.extend(sel)
-        X_eval = X_eval[np.array(idx)]
-        y_eval = y_eval[np.array(idx)]
+    n_show = min(n_show, len(words))
+    is_image = shape is not None and shape == IMAGE_SHAPE
 
-    pA_all  = np.array([preprocess_image(X_eval[i]) for i in range(len(X_eval))])
-    rdm_inp = compute_rdm(pA_all)
+    def _to_grid(vec):
+        if is_image:
+            return np.asarray(vec).reshape(shape)
+        return np.asarray(vec).reshape(N_LETTERS, N_SEGMENTS).T
 
-    _, R_list = get_representations(model, X_eval, area=1)
-    R_mat = np.array([R_list[i][1] for i in range(len(X_eval))])
-    rdm_r = compute_rdm(R_mat)
-    rho   = second_order_rsa(rdm_inp, rdm_r)
-
-    R_tr_full, _ = get_representations(model, X_train_rep, area=1)
-    acc, _ = linear_decode(R_tr_full, y_train_rep, R_mat, y_eval,
-                          random_state=decode_random_state)
-
-    return rho, acc, R_list, rdm_inp, rdm_r
-
-
-# ─────────────────────────────────────────────────────────────
-# Figure 6
-# ─────────────────────────────────────────────────────────────
-def run_figure6(model, X_train, y_train, X_test, y_test,
-                history, outdir, n_rsa_per_class=12, rng=None):
-    print("\n── Figure 6: Representational Learning ──")
-    os.makedirs(outdir, exist_ok=True)
-
-    plot_nrmse_curves(history, os.path.join(outdir, 'fig6B_nrmse.png'))
-
-    # Reconstruct test samples
-    _, R_list_te = get_representations(model, X_test, verbose=True)
-    plot_reconstructions(
-        model, X_test, y_test, R_list_te,
-        title='Fig 6A — Reconstruction',
-        outpath=os.path.join(outdir, 'fig6A_recon.png'))
-
-    # RSA
-    if rng is None:
-        rng = np.random.default_rng()
-    idx = []
-    for c in sorted(set(y_test)):
-        ci = np.where(y_test == c)[0]
-        sel = rng.choice(ci, min(n_rsa_per_class, len(ci)), replace=False)
-        idx.extend(sel)
-    idx = np.array(idx)
-    X_rsa, y_rsa = X_test[idx], y_test[idx]
-    pA_all  = np.array([preprocess_image(X_rsa[i]) for i in range(len(X_rsa))])
-    rdm_inp = compute_rdm(pA_all)
-
-    rhos = {}
-    for l in range(1, model.L):
-        R_mat = np.array([R_list_te[idx[j]][l] for j in range(len(idx))])
-        rdm_l = compute_rdm(R_mat)
-        rhos[l] = second_order_rsa(rdm_inp, rdm_l)
-
-        fig, ax = plt.subplots(figsize=(3, 2.8))
-        im = ax.imshow(rdm_l, cmap='RdBu_r', vmin=0, vmax=2)
-        plt.colorbar(im, ax=ax)
-        ax.set_title(f'RDM Area {l}', fontsize=9)
-        plt.tight_layout()
-        plt.savefig(os.path.join(outdir, f'fig6C_rdm_area{l}.png'), dpi=120)
-        plt.close()
-
-    fig, ax = plt.subplots(figsize=(3.5, 3))
-    ax.barh([f'Area {l}' for l in rhos], list(rhos.values()), color='steelblue')
-    ax.set_xlabel('Representational similarity (ρ)')
-    ax.set_xlim(0, 1.05)
-    ax.set_title('Fig 6D — 2nd-order RSA')
+    fig, axes = plt.subplots(2, n_show, figsize=(n_show * 1.6, 3.4))
+    if n_show == 1:
+        axes = axes.reshape(2, 1)
+    for i in range(n_show):
+        inp = _to_grid(X[i])
+        rec = np.maximum(_to_grid(reconstruct(model, R_list[i], 0)), 0.0)
+        axes[0, i].imshow(inp, cmap="gray_r", vmin=0, vmax=1, aspect="auto",
+                          interpolation="nearest")
+        axes[0, i].set_title(words[i], fontsize=8)
+        axes[0, i].axis("off")
+        axes[1, i].imshow(_to_show(rec), cmap="gray_r", vmin=0, vmax=1,
+                          aspect="auto", interpolation="nearest")
+        axes[1, i].axis("off")
+    axes[0, 0].set_ylabel("Input", fontsize=8)
+    axes[1, 0].set_ylabel("Recon", fontsize=8)
+    kind = "rendered word image" if is_image else "14 seg × 4 letters"
+    fig.suptitle(f"Input ({kind}) vs. reconstruction (W @ Area1)", fontsize=9)
     plt.tight_layout()
-    plt.savefig(os.path.join(outdir, 'fig6D_rsa.png'), dpi=120)
+    plt.savefig(outpath, dpi=120, bbox_inches="tight")
     plt.close()
-    print(f"  RSA rhos (area→rho): {rhos}")
-    return rhos
+    print(f"  Saved: {outpath}")
+
+
+def plot_reconstructions_font(model, words, X, R_list, outpath, shape=None):
+    """True word vs readable model recon vs nearest-letter snap.
+
+    Middle row is the MNIST analog: the 56-d recon drawn as a font image
+    (A–Z glyphs blended by match strength), so you can see what the model
+    thinks it is seeing. Bottom row snaps each slot to one letter.
+    """
+    n_show = len(words)
+    is_image = shape is not None and shape == IMAGE_SHAPE
+
+    fig, axes = plt.subplots(3, n_show, figsize=(n_show * 1.6, 4.6))
+    if n_show == 1:
+        axes = axes.reshape(3, 1)
+
+    for i, w in enumerate(words):
+        soft = np.maximum(reconstruct(model, R_list[i], 0), 0.0)
+        if is_image:
+            inp = X[i].reshape(IMAGE_SHAPE)
+            soft_mid = _to_show(soft.reshape(IMAGE_SHAPE))
+            font = soft_recon_to_font(soft.reshape(IMAGE_SHAPE))
+        else:
+            inp = render_word_image(w, binarize=True)
+            soft_mid = render_soft_segments_as_font(soft)
+            font = soft_segments_to_font(soft)
+
+        axes[0, i].imshow(inp, cmap="gray_r", vmin=0, vmax=1, aspect="auto",
+                          interpolation="nearest")
+        axes[0, i].set_title(w, fontsize=8)
+        axes[0, i].axis("off")
+        axes[1, i].imshow(soft_mid, cmap="gray_r", vmin=0, vmax=1, aspect="auto",
+                          interpolation="bilinear")
+        axes[1, i].axis("off")
+        axes[2, i].imshow(font, cmap="gray_r", vmin=0, vmax=1, aspect="auto",
+                          interpolation="nearest")
+        axes[2, i].axis("off")
+
+    axes[0, 0].set_ylabel("True word", fontsize=8)
+    axes[1, 0].set_ylabel("Model recon\n(readable)", fontsize=7)
+    axes[2, 0].set_ylabel("Nearest\nletter", fontsize=7)
+    fig.suptitle("True word vs. model reconstruction vs. nearest-letter snap",
+                 fontsize=9)
+    plt.tight_layout()
+    plt.savefig(outpath, dpi=120, bbox_inches="tight")
+    plt.close()
+    print(f"  Saved: {outpath}")
+
+
+def report_collapse(model, X, n: int = 24, words=None):
+    """Diagnose mean-template collapse on the 56-dim font code."""
+    n = min(n, len(X))
+    mean_x = X.mean(0)
+    R_list, _, _ = get_representations(model, X[:n])
+    R1 = np.array([R_list[i][1] for i in range(n)])
+    recs = np.stack([
+        np.maximum(reconstruct(model, R_list[i], 0), 0.0) for i in range(n)
+    ])
+    r1_pw = float(np.corrcoef(R1)[np.triu_indices(n, 1)].mean())
+    rec_pw = float(np.corrcoef(recs)[np.triu_indices(n, 1)].mean())
+    c_mean = float(np.mean([np.corrcoef(recs[i], mean_x)[0, 1] for i in range(n)]))
+    c_true = float(np.mean([np.corrcoef(recs[i], X[i])[0, 1] for i in range(n)]))
+    W0 = model.areas[0].W
+    Wn = W0 / (np.linalg.norm(W0, axis=0, keepdims=True) + 1e-12)
+    col_cos = float(Wn.T.dot(Wn)[np.triu_indices(W0.shape[1], 1)].mean())
+    print("\n── Collapse diagnostics ──")
+    print(f"  Area1 R pairwise corr     = {r1_pw:.3f}  (low = word-specific codes)")
+    print(f"  soft-recon pairwise corr  = {rec_pw:.3f}  (≈1 = collapsed to one template)")
+    print(f"  corr(recon, corpus-mean)  = {c_mean:.3f}")
+    print(f"  corr(recon, true input)   = {c_true:.3f}  (want >> corr with mean)")
+    print(f"  W0 column cosine (mean)   = {col_cos:.3f}  (high = parallel predictors)")
+    out = {"r1_pw": r1_pw, "rec_pw": rec_pw, "c_mean": c_mean, "c_true": c_true,
+           "w0_col_cos": col_cos}
+    if words is not None and recs.shape[1] == 56:
+        decoded = [decode_word_from_segments(recs[i]) for i in range(n)]
+        letter_acc = float(np.mean([
+            sum(a == b for a, b in zip(decoded[i], words[i])) / 4.0
+            for i in range(n)
+        ]))
+        word_acc = float(np.mean([decoded[i] == words[i] for i in range(n)]))
+        print(f"  nearest-letter acc        = {letter_acc:.3f}  "
+              f"(word acc {word_acc:.3f}, WordKit 14-d)")
+        out["letter_acc"] = letter_acc
+        out["word_acc"] = word_acc
+    return out
+
+
+def _binned_means(x, y, n_bins=10, log_bins=False):
+    x = np.asarray(x, dtype=np.float64)
+    y = np.asarray(y, dtype=np.float64)
+    if log_bins:
+        lo, hi = np.percentile(x[x > 0], [2, 98])
+        lo = max(lo, x[x > 0].min())
+        edges = np.logspace(np.log10(lo), np.log10(hi), n_bins + 1)
+    else:
+        order = np.argsort(x)
+        x, y = x[order], y[order]
+        edges = np.quantile(x, np.linspace(0, 1, n_bins + 1))
+        edges[-1] += 1e-9
+    centers, means, sems = [], [], []
+    for b in range(n_bins):
+        m = (x >= edges[b]) & (x < edges[b + 1])
+        if m.sum() < 8:
+            continue
+        centers.append(x[m].mean())
+        means.append(y[m].mean())
+        sems.append(y[m].std() / max(np.sqrt(m.sum()), 1))
+    return np.array(centers), np.array(means), np.array(sems)
+
+
+def plot_effect(x, y, xlabel, ylabel, title, outpath, invert_expectation="",
+                log_x=False, jitter_y=0.0):
+    rho, p = spearmanr(x, y)
+    cx, cm, cs = _binned_means(x, y, n_bins=8, log_bins=log_x)
+    fig, ax = plt.subplots(figsize=(4.2, 3.2))
+    y_plot = np.asarray(y, dtype=np.float64)
+    if jitter_y:
+        rng_j = np.random.default_rng(0)
+        y_plot = y_plot + rng_j.uniform(-jitter_y, jitter_y, size=len(y_plot))
+    ax.scatter(x, y_plot, s=6, alpha=0.25, color="gray")
+    ax.errorbar(cx, cm, yerr=cs, fmt="o-", color="crimson", capsize=3, lw=1.5,
+                 label="binned mean")
+    ax.set_xlabel(xlabel)
+    ax.set_ylabel(ylabel)
+    if log_x:
+        ax.set_xscale("log")
+    ax.set_title(f"{title}\nSpearman ρ={rho:.3f} (p={p:.1e})", fontsize=9)
+    ax.legend(fontsize=7)
+    ax.grid(True, alpha=0.3)
+    plt.tight_layout()
+    plt.savefig(outpath, dpi=120, bbox_inches="tight")
+    plt.close()
+    print(f"  Saved: {outpath}  |  Spearman ρ={rho:.3f} (p={p:.1e}) {invert_expectation}")
+    return rho, p
+
+
+def letter_error_from_recon(model, X, words, encoding="segments"):
+    """Fraction of letters wrong (0–1) from nearest-letter snap of W0 @ R1."""
+    R_list, _, _ = get_representations(model, X)
+    err = np.empty(len(X), dtype=np.float32)
+    decoded = []
+    for i, w in enumerate(words):
+        rec = np.maximum(reconstruct(model, R_list[i], 0), 0.0)
+        if encoding == "image":
+            dec = decode_word_image_nearest(rec.reshape(IMAGE_SHAPE))
+        else:
+            dec = decode_word_from_segments(rec)
+        decoded.append(dec)
+        err[i] = sum(a != b for a, b in zip(dec, w)) / float(len(w))
+    return err, decoded
+
+
+def plot_language_effects(freq, onsize, y, outdir, n_presentations=None,
+                            ylabel="Prediction error"):
+    """Frequency + neighborhood effects.
+
+    y is typically Area-0 error-neuron PE (what we want for familiarity) or
+    letter error. X-axis is how often the word was trained (log).
+    """
+    if n_presentations is None:
+        x = np.maximum(np.asarray(freq, dtype=np.float64), 1e-6)
+        xlabel = "Word frequency (log)"
+    else:
+        x = np.maximum(np.asarray(n_presentations, dtype=np.float64), 0.5)
+        xlabel = "Expected training presentations (log)"
+    print(f"\n── Effect 1: Frequency (expect NEGATIVE ρ: higher freq → lower {ylabel}) ──")
+    plot_effect(x, y, xlabel, ylabel,
+                "Frequency effect",
+                os.path.join(outdir, "effect_frequency.png"),
+                invert_expectation="[expect negative]", log_x=True,
+                jitter_y=0.04 if "letter" in ylabel.lower() else 0.0)
+
+    print(f"\n── Effect 3: Orthographic neighborhood (expect POSITIVE ρ: larger ON → higher {ylabel}) ──")
+    plot_effect(onsize, y, "Orthographic neighborhood size (ON)", ylabel,
+                "Orthographic neighborhood effect",
+                os.path.join(outdir, "effect_orthographic_neighborhood.png"),
+                invert_expectation="[expect positive]")
 
 
 # ─────────────────────────────────────────────────────────────
-# Figure 7
+# Representational similarity analysis (MNIST Fig 6C/6D style)
 # ─────────────────────────────────────────────────────────────
-def run_figure7(model, X_train, y_train, X_test, y_test, outdir,
-                n_per_class=12, n_rep=5, rng=None,
-                decode_random_state=None):
-    print("\n── Figure 7: Robustness ──")
-    os.makedirs(outdir, exist_ok=True)
+def run_representation_analysis(model, X, outdir, n_sample=150, rng=None):
+    """Per-area RDMs + second-order RSA vs. the input, mirroring MNIST Fig 6.
+
+    Builds the input RDM from the 56-dim word encodings and, for each area,
+    the representation RDM from the R traces, then measures how much each
+    area's similarity structure matches the input's (Spearman ρ).
+    """
     if rng is None:
         rng = np.random.default_rng()
+    N = len(X)
+    n_sample = min(n_sample, N)
+    idx = rng.choice(N, size=n_sample, replace=False)
+    Xs = X[idx]
 
-    rho_results = {k: [] for k in ('Clean', 'Noise', 'Occlude')}
-    acc_results = {k: [] for k in ('Clean', 'Noise', 'Occlude')}
-    example     = {}
+    rdm_inp = compute_rdm(Xs)
+    R_list, _, _ = get_representations(model, Xs)
 
-    for rep in range(n_rep):
-        idx = []
-        for c in sorted(set(y_test)):
-            ci  = np.where(y_test == c)[0]
-            sel = rng.choice(ci, min(n_per_class, len(ci)), replace=False)
-            idx.extend(sel)
-        idx = np.array(idx)
-        X_te, y_te = X_test[idx], y_test[idx]
-        X_no = add_noise(X_te, sigma_pA=300., rng=rng)
-        X_oc = add_occlusion(X_te, patch_size=9, rng=rng)
-
-        for name, X_set in [('Clean', X_te), ('Noise', X_no), ('Occlude', X_oc)]:
-            rho, acc, R_list, _, _ = eval_rsa_and_decode(
-                model, X_set, y_te, X_train, y_train, rng=rng,
-                decode_random_state=decode_random_state)
-            rho_results[name].append(rho)
-            acc_results[name].append(acc)
-            if rep == 0:
-                example[name] = (X_set, y_te, R_list)
-
-    for name, (X_s, y_s, R_l) in example.items():
-        plot_reconstructions(
-            model, X_s, y_s, R_l,
-            title=f'Fig 7A — {name}',
-            outpath=os.path.join(outdir, f'fig7A_{name}.png'))
-
-    conditions = ['Clean', 'Noise', 'Occlude']
-    colors = ['steelblue', 'salmon', 'mediumpurple']
-
-    for results, ylabel, fname, fig_label in [
-        (rho_results, 'Representational similarity (ρ)', 'fig7C_rsa.png', 'C'),
-        (acc_results, 'Decoding accuracy',               'fig7D_dec.png', 'D'),
-    ]:
-        means = [np.mean(results[c]) for c in conditions]
-        sems  = [np.std(results[c]) / np.sqrt(max(len(results[c]), 1))
-                 for c in conditions]
-        fig, ax = plt.subplots(figsize=(4, 3))
-        ax.bar(conditions, means, yerr=sems, capsize=4, color=colors)
-        ax.set_ylabel(ylabel)
-        ax.set_ylim(0, 1.1)
-        ax.set_title(f'Fig 7{fig_label}')
-        plt.tight_layout()
-        plt.savefig(os.path.join(outdir, fname), dpi=120)
-        plt.close()
-        summary = ", ".join(f"{c}={np.mean(results[c]):.3f}" for c in conditions)
-        print(f"  {ylabel}: {summary}")
-
-    return rho_results, acc_results
-
-
-# ─────────────────────────────────────────────────────────────
-# Figure 8
-# ─────────────────────────────────────────────────────────────
-def run_figure8(X_train, y_train, X_test, y_test, outdir,
-                n_epochs, batch_size, n_per_class=12, verbose=True,
-                rng=None, decode_random_state=None):
-    print("\n── Figure 8: FFG Ablation ──")
-    os.makedirs(outdir, exist_ok=True)
-
-    if rng is None:
-        rng = np.random.default_rng()
-    trained = {}
-    for name, use_ffg in [('PC+FFG', True), ('PC-only', False)]:
-        print(f"\n  Training {name}...")
-        m = SNNPC(use_ffg=use_ffg, lr=1e-5, reg=1e-7, rng=rng)
-        h = train_snn_pc(m, X_train, y_train, n_epochs=n_epochs,
-                         batch_size=batch_size, verbose=verbose, rng=rng)
-        trained[name] = m
-
-    # FFG-only: zero out PC weights on a fresh PC+FFG model
-    print("\n  Building FFG-only (W=0) model...")
-    m_fgo = SNNPC(use_ffg=True, rng=rng)
-    for l in range(m_fgo.L - 1):
-        m_fgo.areas[l].W[:] = 0.0
-    trained['FFG-only'] = m_fgo
-
-    # Evaluation set
-    idx = []
-    for c in sorted(set(y_test)):
-        ci  = np.where(y_test == c)[0]
-        sel = rng.choice(ci, min(n_per_class, len(ci)), replace=False)
-        idx.extend(sel)
-    idx = np.array(idx)
-    X_ev, y_ev = X_test[idx], y_test[idx]
-
-    pA_all  = np.array([preprocess_image(X_ev[i]) for i in range(len(X_ev))])
-    rdm_inp = compute_rdm(pA_all)
-
-    rhos, accs = {}, {}
-    for name, m in trained.items():
-        _, R_list = get_representations(m, X_ev, area=1)
-        R_mat = np.array([R_list[i][1] for i in range(len(X_ev))])
-        rdm_r = compute_rdm(R_mat)
-        rhos[name] = second_order_rsa(rdm_inp, rdm_r)
-
-        R_tr, _ = get_representations(m, X_train, area=1)
-        acc, _  = linear_decode(R_tr, y_train, R_mat, y_ev,
-                               random_state=decode_random_state)
-        accs[name] = acc
-
-        _, R_list_all = get_representations(m, X_test, area=1)
-        plot_reconstructions(m, X_test, y_test, R_list_all,
-                             title=f'Fig 8A — {name}',
-                             outpath=os.path.join(outdir,
-                                                  f'fig8A_{name}.png'))
-
-    print(f"  RSA: {rhos}")
-    print(f"  Acc: {accs}")
-
-    all_names  = ['Input', 'PC+FFG', 'PC-only', 'FFG-only']
-    all_colors = ['gray', 'steelblue', 'salmon', 'mediumpurple']
-    acc_inp, _ = linear_decode(pA_all, y_ev, pA_all, y_ev,
-                              random_state=decode_random_state)
-
-    for values_d, inp_val, ylabel, fname in [
-        (rhos, 1.0,     'Representational similarity (ρ)', 'fig8C.png'),
-        (accs, acc_inp, 'Decoding accuracy',               'fig8D.png'),
-    ]:
-        vals = [inp_val] + [values_d[k] for k in ('PC+FFG', 'PC-only', 'FFG-only')]
-        fig, ax = plt.subplots(figsize=(5, 3))
-        ax.bar(all_names, vals, color=all_colors)
-        ax.set_ylabel(ylabel)
-        ax.set_ylim(0, 1.15)
+    def _save_rdm(rdm, title, fname):
+        fig, ax = plt.subplots(figsize=(3, 2.8))
+        im = ax.imshow(rdm, cmap="RdBu_r", vmin=0, vmax=2)
+        plt.colorbar(im, ax=ax)
+        ax.set_title(title, fontsize=9)
         plt.tight_layout()
         plt.savefig(os.path.join(outdir, fname), dpi=120)
         plt.close()
         print(f"  Saved: {os.path.join(outdir, fname)}")
 
-    return trained, rhos, accs
+    _save_rdm(rdm_inp, "RDM Input", "rdm_input.png")
+
+    rhos = {}
+    for l in range(1, model.L):
+        R_mat = np.array([R_list[i][l] for i in range(n_sample)])
+        rdm_l = compute_rdm(R_mat)
+        rhos[l] = second_order_rsa(rdm_inp, rdm_l)
+        _save_rdm(rdm_l, f"RDM Area {l}", f"rdm_area{l}.png")
+
+    fig, ax = plt.subplots(figsize=(3.5, 3))
+    ax.barh([f"Area {l}" for l in rhos], list(rhos.values()), color="steelblue")
+    ax.set_xlabel("Representational similarity (ρ)")
+    ax.set_xlim(0, 1.05)
+    ax.set_title("2nd-order RSA (area vs. input)")
+    plt.tight_layout()
+    plt.savefig(os.path.join(outdir, "rsa.png"), dpi=120)
+    plt.close()
+    print(f"  Saved: {os.path.join(outdir, 'rsa.png')}  |  RSA ρ (area→ρ): "
+          + ", ".join(f"A{l}={r:.3f}" for l, r in rhos.items()))
+    return rhos
+
+
+# ─────────────────────────────────────────────────────────────
+# Effect 2: repetition / carry-over
+# ─────────────────────────────────────────────────────────────
+def _pe(X_EP, X_EN):
+    return (X_EP[0] + X_EN[0]).mean(axis=1)
+
+
+def repetition_effect(model, X_probe, rng, t_on=350, t_gap=10):
+    """Word → blank → probe, no state reset between the three phases.
+
+    Training shows each word as one T-step clamp (default 350 ms) and reads out
+    the last tw steps (default 100 ms). This probe mirrors that: t_on steps of
+    a word, t_gap steps of blank (0 pA), then t_on steps of the probe.
+
+    repeated : same word both ons
+    novel    : different word in the first on, probe in the second
+
+    Returns (err_1st, err_2nd_rep, err_2nd_nov): Area-0 error-neuron PE
+    averaged over the last tw ms of each on-window (same as training readout).
+    """
+    B = len(X_probe)
+    probe_pA = preprocess_batch(X_probe)
+    blank = np.zeros_like(probe_pA)
+    acc = min(model.tw, t_on)
+
+    perm = rng.permutation(B)
+    same = perm == np.arange(B)
+    if same.any():
+        perm[same] = (perm[same] + 1) % B
+    other_pA = preprocess_batch(X_probe[perm])
+
+    # Repeated: word → blank → same word
+    _, ep1, en1 = model.run_steps(probe_pA, t_on, reset=True, acc_last=acc)
+    model.run_steps(blank, t_gap, reset=False, acc_last=1)
+    _, ep2, en2 = model.run_steps(probe_pA, t_on, reset=False, acc_last=acc)
+    err_1st = _pe(ep1, en1)
+    err_rep = _pe(ep2, en2)
+
+    # Novel: other word → blank → probe
+    model.run_steps(other_pA, t_on, reset=True, acc_last=1)
+    model.run_steps(blank, t_gap, reset=False, acc_last=1)
+    _, epn, enn = model.run_steps(probe_pA, t_on, reset=False, acc_last=acc)
+    err_nov = _pe(epn, enn)
+    return err_1st, err_rep, err_nov
+
+
+def plot_repetition(err_1st, err_rep, err_nov, outpath, t_on=350, t_gap=10):
+    means = [err_1st.mean(), err_rep.mean(), err_nov.mean()]
+    sems = [e.std() / np.sqrt(len(e)) for e in (err_1st, err_rep, err_nov)]
+    fig, ax = plt.subplots(figsize=(4.4, 3.2))
+    ax.bar(["1st on", f"2nd on\n(same word)", "2nd on\n(new word)"],
+           means, yerr=sems, capsize=4, color=["gray", "steelblue", "salmon"])
+    ax.set_ylabel("Prediction error (Area 0)")
+    ax.set_title(f"Repetition: {t_on} on / {t_gap} blank / {t_on} on", fontsize=9)
+    plt.tight_layout()
+    plt.savefig(outpath, dpi=120, bbox_inches="tight")
+    plt.close()
+    print(f"  Saved: {outpath}")
 
 
 # ─────────────────────────────────────────────────────────────
@@ -321,83 +413,194 @@ def run_figure8(X_train, y_train, X_test, y_test, outdir,
 # ─────────────────────────────────────────────────────────────
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--smoke',   action='store_true')
-    parser.add_argument('--outdir',  default='results')
-    parser.add_argument('--no-fig8', dest='no_fig8', action='store_true')
-    parser.add_argument('--no-ffg',  dest='no_ffg', action='store_true',
-                        help='Disable feedforward gist (PC-only main run).')
-    parser.add_argument(
-        '--seed', type=int, default=42,
-        help='Master seed for data subsampling, weight init, shuffle, probes, sklearn decode.'
-    )
-    parser.add_argument(
-        '--non-deterministic', action='store_true',
-        help='Do not seed numpy/sklearn/load_mnist — each run differs (no rerun guarantee).')
+    parser.add_argument("--smoke", action="store_true")
+    parser.add_argument("--outdir", default="results_lang")
+    parser.add_argument("--lexicon", default="lexicon_characteristics.csv")
+    parser.add_argument("--epochs", type=int, default=None)
+    parser.add_argument("--batch-size", type=int, default=32)
+    parser.add_argument("--samples-per-epoch", type=int, default=None,
+                        help="Words drawn (with replacement, by frequency) per epoch.")
+    parser.add_argument("--freq-floor", type=float, default=0.0,
+                        help="Uniform baseline added to frequency weights (0 = pure frequency).")
+    parser.add_argument("--freq-power", type=float, default=4.0,
+                        help="Raise corpus frequency to this power before sampling "
+                             "(1=linear. Default 4 = strong Zipf: rare words are "
+                             "barely shown, so a frequency–error slope can appear).")
+    parser.add_argument("--early-stop-patience", type=int, default=None,
+                        help="Stop if Area-1 NRMSE doesn't improve for this many epochs "
+                             "(best weights are always restored regardless).")
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--encoding", choices=["segments", "image"], default="segments",
+                        help="Model input: 'segments' (default) = Rumelhart–Siple "
+                             "56-dim stroke code; 'image' = 20×40 raster (optional).")
+    parser.add_argument("--hidden", type=int, nargs="+", default=None,
+                        help="Sizes of areas above the input. Default: 28 14 "
+                             "(3 areas total: 56→28→14). Example 4-area MNIST: "
+                             "--hidden 400 225 64.")
+    parser.add_argument("--nmf", action="store_true",
+                        help="W0 uses Lee–Seung NMF instead of additive Hebbian: "
+                             "the Hebbian numerator is divided by already-explained "
+                             "energy so decoder columns cannot all copy the mean word.")
+    parser.add_argument("--t-on", type=int, default=350,
+                        help="On-window length (timesteps) for the repetition probe "
+                             "(default 350, same as training trial length T).")
+    parser.add_argument("--t-gap", type=int, default=10,
+                        help="Blank timesteps between the two on-windows "
+                             "(0 pA input, state carries over).")
     args = parser.parse_args()
 
     os.makedirs(args.outdir, exist_ok=True)
-
-    if args.non_deterministic:
-        rng = np.random.default_rng()
-        data_seed = None
-        decode_rs = None
-        print('\n[RNG] Non-deterministic run (entropy-seeded generators).')
-    else:
-        rng = np.random.default_rng(args.seed)
-        data_seed = args.seed
-        decode_rs = int(args.seed)
-        print(f'\n[RNG] Reproducible run with seed={args.seed}.')
+    rng = np.random.default_rng(args.seed)
 
     if args.smoke:
-        N_TR, N_TE, N_EP, BS, NRSA, NREP = 5, 5, 2, 5, 5, 2
+        N_EP = args.epochs or 3
+        SPE = args.samples_per_epoch or 256
+        N_EVAL = 200
         print("[SMOKE] Minimal run — not paper-accurate.")
     else:
-        N_TR, N_TE, N_EP, BS, NRSA, NREP = 512, 128, 50, 32, 12, 5
+        N_EP = args.epochs or 50
+        SPE = args.samples_per_epoch or 2048
+        N_EVAL = None  # all words
 
     # ── Data ─────────────────────────────────────────────────
-    print("\n=== Loading data ===")
-    X_tr, y_tr, X_te, y_te = load_mnist(n_train_per_class=N_TR,
-                                          n_test_per_class=N_TE,
-                                          seed=data_seed)
-    print(f"  Train: {X_tr.shape}  Test: {X_te.shape}")
+    print("\n=== Loading lexicon ===")
+    lex = load_lexicon(args.lexicon, encoding=args.encoding)
+    words = lex["words"]
+    X = lex["X"]
+    freq = lex["frequency"]
+    onsize = lex["ONsize"]
+    N = len(words)
+    in_shape = IMAGE_SHAPE if args.encoding == "image" else (N_SEGMENTS, N_LETTERS)
+    desc = (f"rendered word images, {in_shape[0]}×{in_shape[1]} px"
+            if args.encoding == "image"
+            else f"{N_LETTERS} letters × {N_SEGMENTS} Rumelhart–Siple segments")
+    print(f"  {N} four-letter words, input dim = {X.shape[1]} ({desc})")
+    print(f"  frequency range [{freq.min():.4f}, {freq.max():.4f}]  "
+          f"ONsize range [{onsize.min():.0f}, {onsize.max():.0f}]")
 
-    # ── Train main model ─────────────────────────────────────
-    use_ffg_main = not args.no_ffg
-    mode_name = 'PC+FFG' if use_ffg_main else 'PC-only'
-    print(f"\n=== Training {mode_name} ===")
-    # lr=1e-5, reg=1e-7: learning signal dominates regularization from epoch 1.
-    # Paper's lr=1e-7/reg=1e-5 was calibrated for large late-training traces;
-    # at initialization the reg term is 35x stronger and erases weights.
-    model = SNNPC(use_ffg=use_ffg_main, lr=1e-5, reg=1e-7,
-                  rng=rng)
-    history = train_snn_pc(model, X_tr, y_tr,
-                           n_epochs=N_EP, batch_size=BS,
-                           verbose=True, log_interval=1, rng=rng)
+    sample_p = frequency_weights(np.power(freq, args.freq_power), floor=args.freq_floor)
+    expected = sample_p * float(SPE * N_EP)
+    print(f"  sampling: p ∝ frequency^{args.freq_power:g}  (floor={args.freq_floor})")
+    print(f"  expected presentations over {N_EP} epochs: "
+          f"median={np.median(expected):.0f}  "
+          f"p10={np.percentile(expected, 10):.1f}  "
+          f"p90={np.percentile(expected, 90):.0f}  "
+          f"unseen(<1)={(expected < 1).sum()}")
 
-    np.savez(os.path.join(args.outdir, 'weights.npz'),
-             **{f'W{l}': model.areas[l].W for l in range(model.L - 1)})
+    # ── Train ────────────────────────────────────────────────
+    # Default: 3 areas. Segments → 56→28→14; image → 800→400→225.
+    if args.hidden:
+        hidden = args.hidden
+    elif args.encoding == "image":
+        hidden = [400, 225]
+    else:
+        hidden = [28, 14]
+    print("\n=== Training SNN-PC (reconstruction, frequency-weighted) ===")
+    model = SNNPC(area_sizes=[X.shape[1], *hidden], lr=1e-5, reg=1e-7,
+                  nmf=args.nmf, rng=rng)
+    print(f"  Areas: {model.area_sizes}  W0 update: "
+          f"{'Lee–Seung NMF' if args.nmf else 'Eq. 23 Hebbian'}")
+    print(f"  Each training trial: clamp the word for T={model.T} steps "
+          f"(dt=1 ms), read out last tw={model.tw} steps, then one weight update. "
+          f"Repetition probe: {args.t_on} on / {args.t_gap} blank / {args.t_on} on "
+          f"(readout last {min(model.tw, args.t_on)} steps of each on-window).")
+    history = train_snn_pc(
+        model, X, n_epochs=N_EP, batch_size=args.batch_size,
+        samples_per_epoch=SPE, sample_p=sample_p,
+        verbose=True, log_interval=1, rng=rng,
+        restore_best=True, early_stop_patience=args.early_stop_patience,
+    )
 
-    # ── Figures ──────────────────────────────────────────────
-    run_figure6(model, X_tr, y_tr, X_te, y_te, history,
-                outdir=os.path.join(args.outdir, 'fig6'),
-                n_rsa_per_class=NRSA, rng=rng)
+    np.savez(os.path.join(args.outdir, "weights.npz"),
+             **{f"W{l}": model.areas[l].W for l in range(model.L - 1)})
 
-    run_figure7(model, X_tr, y_tr, X_te, y_te,
-                outdir=os.path.join(args.outdir, 'fig7'),
-                n_per_class=NRSA, n_rep=NREP, rng=rng,
-                decode_random_state=decode_rs)
+    # Diagnostics CSV (per-epoch traces, eqs 21/23)
+    diag = history["diag"]
+    diag_csv = os.path.join(args.outdir, "diagnostics.csv")
+    with open(diag_csv, "w") as f:
+        headers = ["epoch"]
+        for l in range(model.L - 1):
+            headers += [f"nrmse_l{l}", f"X_R_mean_l{l}", f"X_EP_mean_l{l}",
+                        f"X_EN_mean_l{l}", f"dW_frob_l{l}"]
+        f.write(",".join(headers) + "\n")
+        n_done = len(history["nrmse"][0])
+        for ep in range(n_done):
+            row = [str(ep + 1)]
+            for l in range(model.L - 1):
+                row += [
+                    f"{history['nrmse'][l][ep]:.6e}",
+                    f"{diag['X_R_mean'][l][ep]:.6e}",
+                    f"{diag['X_EP_mean'][l][ep]:.6e}",
+                    f"{diag['X_EN_mean'][l][ep]:.6e}",
+                    f"{diag['dW_frob'][l][ep]:.6e}",
+                ]
+            f.write(",".join(row) + "\n")
+    print(f"  Saved: {diag_csv}")
 
-    if use_ffg_main and not args.no_fig8:
-        run_figure8(X_tr, y_tr, X_te, y_te,
-                    outdir=os.path.join(args.outdir, 'fig8'),
-                    n_epochs=N_EP, batch_size=BS,
-                    n_per_class=NRSA,
-                    rng=rng, decode_random_state=decode_rs)
-    elif not args.no_fig8:
-        print("  Skipping Fig 8 ablation because main run is PC-only (--no-ffg).")
+    plot_nrmse_curves(history, os.path.join(args.outdir, "nrmse_curves.png"))
+
+    # ── Evaluation set ───────────────────────────────────────
+    if N_EVAL is not None and N_EVAL < N:
+        eval_idx = rng.choice(N, size=N_EVAL, replace=False)
+    else:
+        eval_idx = np.arange(N)
+    X_ev = X[eval_idx]
+    words_ev = [words[i] for i in eval_idx]
+    freq_ev = freq[eval_idx]
+    on_ev = onsize[eval_idx]
+
+    print(f"\n=== Evaluating prediction error on {len(eval_idx)} words ===")
+    err_neuron, nrmse = prediction_error(model, X_ev, 0)
+    report_collapse(model, X_ev, n=24, words=words_ev)
+
+    # Reconstructions (a few high-frequency words for readability)
+    top = np.argsort(freq_ev)[::-1][:8]
+    R_list, _, _ = get_representations(model, X_ev[top])
+    plot_reconstructions(model, [words_ev[i] for i in top], X_ev[top], R_list,
+                         os.path.join(args.outdir, "reconstructions.png"),
+                         shape=in_shape)
+    plot_reconstructions_font(model, [words_ev[i] for i in top], X_ev[top], R_list,
+                              os.path.join(args.outdir, "reconstructions_font.png"),
+                              shape=in_shape)
+
+    # MNIST Fig 6C/6D-style representational analysis (RDMs + 2nd-order RSA)
+    print("\n── Representational similarity (MNIST Fig 6 style) ──")
+    n_rdm = 60 if args.smoke else 150
+    run_representation_analysis(model, X_ev, args.outdir, n_sample=n_rdm, rng=rng)
+
+    letter_err, decoded_ev = letter_error_from_recon(
+        model, X_ev, words_ev, encoding=args.encoding)
+
+    # Per-word CSV
+    perword_csv = os.path.join(args.outdir, "per_word_error.csv")
+    with open(perword_csv, "w") as f:
+        f.write("word,frequency,ONsize,err_neuron,nrmse,letter_err,decoded\n")
+        for i in range(len(eval_idx)):
+            f.write(f"{words_ev[i]},{freq_ev[i]:.6f},{on_ev[i]:.1f},"
+                    f"{err_neuron[i]:.6e},{nrmse[i]:.6e},"
+                    f"{letter_err[i]:.4f},{decoded_ev[i]}\n")
+    print(f"  Saved: {perword_csv}")
+    print(f"  letter error mean={letter_err.mean():.3f}  "
+          f"word acc={np.mean([d == w for d, w in zip(decoded_ev, words_ev)]):.3f}")
+
+    plot_language_effects(freq_ev, on_ev, err_neuron, args.outdir,
+                          n_presentations=expected[eval_idx],
+                          ylabel="Prediction error (Area 0)")
+
+    # ── Effect 2: repetition / carry-over ────────────────────
+    print("\n── Effect 2: Repetition (word → blank → probe; expect 2nd-same < 2nd-new) ──")
+    n_probe = min(128, len(eval_idx))
+    probe_sel = rng.choice(len(eval_idx), size=n_probe, replace=False)
+    err_1st, err_rep, err_nov = repetition_effect(
+        model, X_ev[probe_sel], rng, t_on=args.t_on, t_gap=args.t_gap)
+    plot_repetition(err_1st, err_rep, err_nov,
+                    os.path.join(args.outdir, "effect_repetition.png"),
+                    t_on=args.t_on, t_gap=args.t_gap)
+    print(f"  1st on PE={err_1st.mean():.4e}  |  2nd same={err_rep.mean():.4e}  |  "
+          f"2nd new={err_nov.mean():.4e}  |  Δ(new−same)={err_nov.mean()-err_rep.mean():.4e}")
 
     print(f"\n=== Done. Results in: {args.outdir}/ ===")
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()
